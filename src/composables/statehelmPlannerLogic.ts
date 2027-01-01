@@ -87,3 +87,106 @@ export function buildPickupStops(
   }
   return stops;
 }
+
+/** Minimal tracker status shape needed to filter weekly gift targets. */
+export interface GiftStatusInput {
+  npc: { key: string; name: string };
+  giftTracking: boolean;
+  giftsThisWeek: number;
+  maxGifts: number;
+}
+
+/** NPCs that still want gifts this week and aren't manually or view excluded. */
+export function selectNeedingGiftStatuses<T extends GiftStatusInput>(
+  statuses: readonly T[],
+  excluded: ReadonlySet<string>,
+  hidden: ReadonlySet<string>,
+): T[] {
+  return statuses.filter(
+    (s) =>
+      s.giftTracking &&
+      s.giftsThisWeek < s.maxGifts &&
+      !excluded.has(s.npc.key) &&
+      !hidden.has(s.npc.key),
+  );
+}
+
+/** Remaining weekly gift slots per NPC key (never negative). */
+export function remainingGiftsByNpc(
+  statuses: readonly Pick<
+    GiftStatusInput,
+    "npc" | "maxGifts" | "giftsThisWeek"
+  >[],
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const s of statuses) {
+    out[s.npc.key] = Math.max(0, s.maxGifts - s.giftsThisWeek);
+  }
+  return out;
+}
+
+/** Minimal assignment shape needed to group the match table by vault. */
+export interface GiftAssignmentInput {
+  match: { vault_key: string };
+  vaultArea: string | null;
+  vaultLabel: string;
+}
+
+export interface VaultGiftGroupResult<A> {
+  vaultKey: string;
+  vaultLabel: string;
+  vaultArea: string | null;
+  assignments: A[];
+}
+
+/** Assignments grouped by vault for the match table, sorted by vault label. */
+export function groupAssignmentsByVault<A extends GiftAssignmentInput>(
+  assignments: readonly A[],
+): VaultGiftGroupResult<A>[] {
+  const groups = new Map<string, A[]>();
+  for (const a of assignments) {
+    const list = groups.get(a.match.vault_key) ?? [];
+    list.push(a);
+    groups.set(a.match.vault_key, list);
+  }
+  return [...groups.entries()]
+    .map(([vaultKey, list]) => ({
+      vaultKey,
+      vaultLabel: list[0].vaultLabel,
+      vaultArea: list[0].vaultArea,
+      assignments: list,
+    }))
+    .sort((a, b) => a.vaultLabel.localeCompare(b.vaultLabel));
+}
+
+/** Distinct NPC keys claimed by the given assignments, in first-seen order. */
+export function claimedNpcKeys<A extends { match: { npc_key: string } }>(
+  assignments: readonly A[],
+): string[] {
+  return [...new Set(assignments.map((a) => a.match.npc_key))];
+}
+
+/** Display names for the assigned recipients, falling back to the raw key. */
+export function giftRecipientNames(
+  keys: readonly string[],
+  statuses: readonly Pick<GiftStatusInput, "npc">[],
+): string {
+  return keys
+    .map((key) => statuses.find((s) => s.npc.key === key)?.npc.name ?? key)
+    .join(", ");
+}
+
+export interface PlannerRouteStop {
+  zone: string;
+  purpose: string;
+  details: string;
+}
+
+/** Final Statehelm turn-in stop appended after the vault pickup stops. */
+export function buildTurnInStop(recipients: string): PlannerRouteStop {
+  return {
+    zone: "AreaStatehelm",
+    purpose: "turn_in",
+    details: `Deliver gifts to ${recipients}`,
+  };
+}

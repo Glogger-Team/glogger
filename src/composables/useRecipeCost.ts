@@ -2,37 +2,15 @@ import { ref, type Ref } from "vue";
 import { useGameDataStore } from "../stores/gameDataStore";
 import { useMarketStore } from "../stores/marketStore";
 import type { RecipeInfo } from "../types/gameData/recipes";
-
-export interface IngredientCost {
-  item_id: number | null;
-  item_name: string;
-  stack_size: number;
-  chance_to_consume: number;
-  expected_quantity: number;
-  /** Best unit price (market → craft cost → vendor fallback) */
-  unit_price: number | null;
-  /** Total cost for this ingredient line */
-  total_price: number | null;
-  /** How the price was sourced */
-  price_source: "market" | "craft" | "vendor" | null;
-  /** If craftable, the recursive cost to craft one unit */
-  craft_unit_cost: number | null;
-  /** If craftable, the recipe name */
-  craft_recipe_name: string | null;
-  /** Whether item_keys / dynamic ingredient */
-  is_dynamic: boolean;
-}
-
-export interface RecipeCostBreakdown {
-  /** Total cost to craft 1x of this recipe */
-  total_cost: number | null;
-  /** Per-ingredient breakdown */
-  ingredients: IngredientCost[];
-  /** True if any ingredient had no price at all */
-  has_unknown_prices: boolean;
-  /** Cost per output unit (total_cost / output stack size) */
-  cost_per_unit: number | null;
-}
+import {
+  chooseIngredientPrice,
+  effectiveRecipeOutput,
+  expectedIngredientQuantity,
+  summarizeRecipeBreakdown,
+  vendorPriceFor,
+  type IngredientCost,
+  type RecipeCostBreakdown,
+} from "./recipeCostLogic";
 
 /**
  * Recursively compute the material cost for a recipe.
@@ -58,13 +36,6 @@ export function useRecipeCost() {
     return market ? market.market_value : null;
   }
 
-  function getVendorPrice(
-    vendorValue: number | null | undefined,
-  ): number | null {
-    if (vendorValue) return vendorValue * 2;
-    return null;
-  }
-
   /**
    * Compute the cost to craft one unit of a recipe's primary output.
    * Returns null if cost cannot be determined.
@@ -74,9 +45,7 @@ export function useRecipeCost() {
     recipe: RecipeInfo,
     visited: Set<number>,
   ): Promise<number | null> {
-    const outputPerCraft = recipe.result_items[0]?.stack_size ?? 1;
-    const primaryChance = (recipe.result_items[0]?.percent_chance ?? 100) / 100;
-    const effectiveOutput = outputPerCraft * primaryChance;
+    const effectiveOutput = effectiveRecipeOutput(recipe.result_items[0]);
 
     let totalCraftCost = 0;
     let hasUnknown = false;
@@ -91,8 +60,10 @@ export function useRecipeCost() {
         : {};
 
     for (const ing of recipe.ingredients) {
-      const chanceToConsume = ing.chance_to_consume ?? 1;
-      const expectedQty = ing.stack_size * chanceToConsume;
+      const expectedQty = expectedIngredientQuantity(
+        ing.stack_size,
+        ing.chance_to_consume,
+      );
 
       if (ing.item_id === null) {
         // Dynamic/keyword ingredient — can't price
@@ -119,7 +90,6 @@ export function useRecipeCost() {
   /**
    * Find the best unit price for an ingredient:
    * market price vs recursive craft cost vs vendor fallback.
-   * Returns [price, source].
    */
   async function resolveIngredientUnitPrice(
     itemId: number,
@@ -127,7 +97,7 @@ export function useRecipeCost() {
     visited: Set<number>,
   ): Promise<number | null> {
     const marketPrice = getMarketPrice(itemId);
-    const vendorPrice = getVendorPrice(vendorValue);
+    const vendorPrice = vendorPriceFor(vendorValue);
 
     // Try to compute craft cost if not in a cycle
     let craftCost: number | null = null;
@@ -140,31 +110,13 @@ export function useRecipeCost() {
       }
     }
 
-    // Pick the cheapest known price
-    const candidates = [marketPrice, craftCost, vendorPrice].filter(
-      (p): p is number => p !== null,
-    );
-    return candidates.length > 0 ? Math.min(...candidates) : null;
-  }
-
-  function classifyPriceSource(
-    itemId: number,
-    craftCost: number | null,
-    chosenPrice: number | null,
-  ): "market" | "craft" | "vendor" | null {
-    if (chosenPrice === null) return null;
-    const marketPrice = getMarketPrice(itemId);
-    if (marketPrice !== null && chosenPrice === marketPrice) return "market";
-    if (craftCost !== null && chosenPrice === craftCost) return "craft";
-    return "vendor";
+    return chooseIngredientPrice(marketPrice, craftCost, vendorPrice).unitPrice;
   }
 
   async function computeBreakdown(
     recipe: RecipeInfo,
   ): Promise<RecipeCostBreakdown> {
-    const outputPerCraft = recipe.result_items[0]?.stack_size ?? 1;
-    const primaryChance = (recipe.result_items[0]?.percent_chance ?? 100) / 100;
-    const effectiveOutput = outputPerCraft * primaryChance;
+    const effectiveOutput = effectiveRecipeOutput(recipe.result_items[0]);
 
     // Resolve all ingredient items in one batch
     const itemIds = recipe.ingredients
@@ -176,12 +128,13 @@ export function useRecipeCost() {
         : {};
 
     const ingredientCosts: IngredientCost[] = [];
-    let totalCost = 0;
-    let hasUnknown = false;
 
     for (const ing of recipe.ingredients) {
       const chanceToConsume = ing.chance_to_consume ?? 1;
-      const expectedQty = ing.stack_size * chanceToConsume;
+      const expectedQty = expectedIngredientQuantity(
+        ing.stack_size,
+        ing.chance_to_consume,
+      );
       const isDynamic =
         ing.item_id === null && (ing.item_keys?.length ?? 0) > 0;
 
@@ -199,7 +152,6 @@ export function useRecipeCost() {
           craft_recipe_name: null,
           is_dynamic: isDynamic,
         });
-        hasUnknown = true;
         continue;
       }
 
@@ -209,7 +161,7 @@ export function useRecipeCost() {
 
       // Get market price
       const marketPrice = getMarketPrice(ing.item_id);
-      const vendorPrice = getVendorPrice(vendorValue);
+      const vendorPrice = vendorPriceFor(vendorValue);
 
       // Try craft cost
       let craftCost: number | null = null;
@@ -223,20 +175,13 @@ export function useRecipeCost() {
       }
 
       // Pick cheapest
-      const candidates = [marketPrice, craftCost, vendorPrice].filter(
-        (p): p is number => p !== null,
-      );
-      const unitPrice = candidates.length > 0 ? Math.min(...candidates) : null;
-      const priceSource = classifyPriceSource(
-        ing.item_id,
+      const { unitPrice, priceSource } = chooseIngredientPrice(
+        marketPrice,
         craftCost,
-        unitPrice,
+        vendorPrice,
       );
       const totalPrice =
         unitPrice !== null ? Math.round(unitPrice * expectedQty) : null;
-
-      if (unitPrice === null) hasUnknown = true;
-      if (totalPrice !== null) totalCost += totalPrice;
 
       ingredientCosts.push({
         item_id: ing.item_id,
@@ -253,13 +198,7 @@ export function useRecipeCost() {
       });
     }
 
-    return {
-      total_cost: totalCost > 0 || !hasUnknown ? Math.round(totalCost) : null,
-      ingredients: ingredientCosts,
-      has_unknown_prices: hasUnknown,
-      cost_per_unit:
-        totalCost > 0 ? Math.round(totalCost / effectiveOutput) : null,
-    };
+    return summarizeRecipeBreakdown(ingredientCosts, effectiveOutput);
   }
 
   async function calculate(recipe: RecipeInfo) {
@@ -285,10 +224,4 @@ export function useRecipeCost() {
     loading,
     calculate,
   };
-}
-
-export function formatGold(amount: number): string {
-  const rounded = Math.round(amount);
-  if (rounded >= 0) return rounded.toLocaleString() + "g";
-  return "-" + Math.abs(rounded).toLocaleString() + "g";
 }

@@ -12,7 +12,7 @@ The widget's gear menu toggles visibility of each category (Already Known, Ready
 
 Each section shows a scrollable list (max 160px) of `ItemInline` entries. Every row shows where the copies are held — `Inventory` and/or each storage vault (friendly vault name resolved from `get_storage_vault_zones`, falling back to the vault key or `Account Storage (<location>)` for `*AccountStorage_<location>` keys), with the copy count per location (e.g. `Inventory ×2, Serbule Vault ×3`). Only Already Known rows also show a total stack count (`xN`) when the stack is greater than 1; Ready to Learn and Missing Requirements rows do not. The Already Known section adds a per-row one-way hide control and a Show all restore action; Ready to Learn and Missing Requirements are plain lists. A footer counts the distinct recipe item types found across inventory and storage, not the number of copies.
 
-Location granularity is limited to what the game's Storage reports provide: backpack items are grouped as `Inventory` (slot/bag position is not recorded in the import) and storage items keep their `vault_key`.
+Location granularity is limited to what the game's Storage reports provide: backpack items are grouped as `Inventory` (slot/bag position is not recorded in the import) and storage items keep their `vault_key`. If a storage row has an empty `vault_key`, the backend normalizes its location to `Unknown`.
 
 ## Data flow
 

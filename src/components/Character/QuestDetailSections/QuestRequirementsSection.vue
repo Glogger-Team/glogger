@@ -87,7 +87,7 @@ import {
   requirementStatusIcon,
   requirementStatusColor,
   type EvaluatedRequirement,
-} from "../../../composables/useQuestRequirements";
+} from "../../../composables/questRequirementsLogic";
 import { extractNpcKeyFromFavorPath } from "../../../utils/questDisplay";
 import { tierDisplayName } from "../../../composables/useFavorTiers";
 import SkillInline from "../../Shared/Skill/SkillInline.vue";

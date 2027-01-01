@@ -1863,13 +1863,11 @@ fn build_tsys_ability_index(
 mod tests {
     use super::*;
 
-    /// Duplicate display names must resolve to one key on every run, and to the
-    /// same key the DB-backed resolver picks (`ORDER BY key LIMIT 1`). The live
-    /// gift arm and the log backfill resolve the *same* note's display name
-    /// through these two paths, and the gift tracker keys rows by NPC key — a
-    /// disagreement splits one NPC's weekly count across two rows. A plain
-    /// `.collect()` over the CDN `HashMap` picks whichever duplicate it visits
-    /// last, which is why this is built by hand.
+    /// Duplicate display names must resolve to the lowest key deterministically
+    /// on every run. The gift tracker keys rows by NPC key — an unstable pick
+    /// splits one NPC's weekly count across two rows. A plain `.collect()` over
+    /// the CDN `HashMap` picks whichever duplicate it visits last, which is why
+    /// this is built by hand.
     #[test]
     fn npc_name_index_picks_the_lowest_key_for_duplicate_display_names() {
         // Insertion order puts the higher key last, so a `.collect()` would keep

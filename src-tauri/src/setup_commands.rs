@@ -445,6 +445,7 @@ const SCOPED_TABLES: &[&str] = &[
     "corpse_extracts",
     "council_events",
     "currency_estimate",
+    "currency_quantity_history",
     "enemy_kills",
     "favor_events",
     "garden_almanac",
@@ -1793,6 +1794,11 @@ mod tests {
         )
         .unwrap();
         conn.execute(
+            "INSERT INTO currency_quantity_history (timestamp,character_name,server_name,currency_key,amount,delta,source) VALUES ('2026-01-01 00:00:00',?1,?2,'GOLD',100,10,'snapshot_import')",
+            rusqlite::params![who, SERVER],
+        )
+        .unwrap();
+        conn.execute(
             "INSERT INTO recipe_items_hidden (character_name,server_name,item_id) VALUES (?1,?2,42)",
             rusqlite::params![who, SERVER],
         )
@@ -1980,6 +1986,7 @@ mod tests {
         "corpse_extracts",
         "council_events",
         "currency_estimate",
+        "currency_quantity_history",
         "enemy_kills",
         "favor_events",
         "garden_almanac",

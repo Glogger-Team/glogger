@@ -1,0 +1,18 @@
+{
+  "place": "none",
+  "focusable": true,
+  "overlay": {
+    "width": 1100,
+    "height": 640
+  },
+  "palette": [
+    {
+      "title": "agent board",
+      "command": "mod.open",
+      "args": {
+        "name": "agent-board-personal"
+      },
+      "words": "agents kanban blocked working done idle needs you"
+    }
+  ]
+}

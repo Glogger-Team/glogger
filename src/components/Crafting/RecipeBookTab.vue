@@ -96,9 +96,8 @@
       v-if="selectedSkill && !hasCompletionData"
       class="shrink-0 text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-2"
     >
-      No character data loaded — import a character report (or tail its
-      Player.log) to see which recipes you've unlocked. Showing every recipe in
-      this skill for now.
+      No character data loaded — import a character report to see which recipes
+      you've unlocked. Showing every recipe in this skill for now.
     </div>
 
     <!-- Body -->

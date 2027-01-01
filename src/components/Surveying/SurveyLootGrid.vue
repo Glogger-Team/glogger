@@ -62,7 +62,7 @@
 // accent-gold token so the bonus stands out at a glance.
 import type { LootSummaryRow } from "../../stores/surveyTrackerStore";
 import ItemMinicard from "../Shared/Item/ItemMinicard.vue";
-import { formatGold } from "../../composables/useRecipeCost";
+import { formatGold } from "../../composables/recipeCostLogic";
 
 defineProps<{
   rows: LootSummaryRow[];

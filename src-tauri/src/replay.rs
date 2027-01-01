@@ -550,7 +550,7 @@ fn prune_player_log_archive(dir: &Path, limits: ArchiveLimits) {
 /// Spawn a background thread that archives Player-prev.log copies whenever the
 /// game rotates it (mtime change) and prunes per the archive limits. Loot
 /// ingestion is removed (current client writes no loot lines); the watcher now
-/// only keeps the archive that poems backfill + Statehelm gifts still read.
+/// only keeps the archive that the poems backfill still reads.
 pub fn spawn_player_prev_watcher(
     settings: std::sync::Arc<crate::settings::SettingsManager>,
     _db: DbPool,
@@ -572,9 +572,9 @@ pub fn spawn_player_prev_watcher(
             }
 
             // Loot auto-ingest removed (current client writes no loot lines).
-            // When the archive toggle is on, keep the rotated copy for poems
-            // backfill + Statehelm gifts; pruning above always runs so lowered
-            // limits take effect without waiting for a rotation.
+            // When the archive toggle is on, keep the rotated copy for the
+            // poems backfill; pruning above always runs so lowered limits take
+            // effect without waiting for a rotation.
             if settings.get_auto_ingest_player_prev()
                 && let Some(prev_path) = settings.get_player_prev_log_path()
                 && let Ok(mtime) = std::fs::metadata(&prev_path).and_then(|m| m.modified())
@@ -603,6 +603,45 @@ mod tests {
     use tauri::Listener;
 
     static SEQ: AtomicUsize = AtomicUsize::new(0);
+
+    /// Panic-safe temp-dir guard: `Drop` removes the directory (best-effort)
+    /// even when an assertion unwinds.
+    struct TempDirGuard {
+        path: PathBuf,
+    }
+
+    impl std::ops::Deref for TempDirGuard {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn tmpdir(tag: &str) -> TempDirGuard {
+        // Fresh per invocation (nanos + counter + create_dir retry) so a stale
+        // PID-recycled directory can never feed fixtures to a later run.
+        loop {
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let dir =
+                std::env::temp_dir().join(format!("{tag}_{}_{nanos}_{n}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => break TempDirGuard { path: dir },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("tmp dir {}: {e}", dir.display()),
+            }
+        }
+    }
 
     /// Migrated pool over a unique shared-cache memory DB, mirroring the
     /// `db::character_commands` test helper (migrations run through `writes`;
@@ -648,11 +687,8 @@ mod tests {
 
     /// Chat.log exercising the preview's login arm: one login line (timezone
     /// + server identity) plus a status line and a plain chat line.
-    fn fixture_log() -> PathBuf {
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("replay_preview_test_{}_{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
+    fn fixture_log() -> (TempDirGuard, PathBuf) {
+        let dir = tmpdir("replay_preview_test");
         let path = dir.join("Chat.log");
         std::fs::write(
             &path,
@@ -661,7 +697,7 @@ mod tests {
              26-03-26 15:13:02\t[Guild] Mate: hello\n",
         )
         .expect("fixture");
-        path
+        (dir, path)
     }
 
     /// The preview must stay a preview: a log containing a login line must
@@ -670,7 +706,7 @@ mod tests {
     /// production DB writes) and must leave the report tables empty.
     #[test]
     fn replay_preview_emits_no_live_identity_and_writes_no_report_rows() {
-        let path = fixture_log();
+        let (_dir, path) = fixture_log();
 
         // Positive control: the fixture really reaches the login arm, so the
         // no-emit asserts below pin behaviour rather than an empty file.
@@ -727,11 +763,8 @@ mod tests {
     /// Fixture whose status lines WOULD feed the live session if emitted
     /// untagged: an item gain (itemsIncoming activity feed) and a level-up
     /// (sessionSkills + combat XP rate).
-    fn tagged_fixture_log() -> PathBuf {
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("replay_tag_test_{}_{}", std::process::id(), n));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
+    fn tagged_fixture_log() -> (TempDirGuard, PathBuf) {
+        let dir = tmpdir("replay_tag_test");
         let path = dir.join("Chat.log");
         std::fs::write(
             &path,
@@ -740,7 +773,7 @@ mod tests {
              26-03-26 15:13:05\t[Guild] Mate: hello\n",
         )
         .expect("fixture");
-        path
+        (dir, path)
     }
 
     /// The preview re-emits on the LIVE `chat-status-event` channel, so the
@@ -756,7 +789,7 @@ mod tests {
     /// feed (ItemGained → itemsIncoming, LevelUp → sessionSkills + XP rate).
     #[test]
     fn replay_chat_status_events_are_tagged_so_live_feed_skips() {
-        let path = tagged_fixture_log();
+        let (_dir, path) = tagged_fixture_log();
         let db = pool();
         let app = tauri::test::mock_app();
 

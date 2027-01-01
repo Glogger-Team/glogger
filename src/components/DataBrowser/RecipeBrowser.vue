@@ -610,7 +610,8 @@ import ItemInline from "../Shared/Item/ItemInline.vue";
 import SkillInline from "../Shared/Skill/SkillInline.vue";
 import RecipeInline from "../Shared/Recipe/RecipeInline.vue";
 import SourcesPanel from "../Shared/SourcesPanel.vue";
-import { useRecipeCost, formatGold } from "../../composables/useRecipeCost";
+import { useRecipeCost } from "../../composables/useRecipeCost";
+import { formatGold } from "../../composables/recipeCostLogic";
 import { currencyLabel } from "../../utils/recipeCurrency";
 
 const props = defineProps<{

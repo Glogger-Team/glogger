@@ -5,7 +5,17 @@ import { useSettingsStore } from "../stores/settingsStore";
 import { useStatehelmTracker, MAX_GIFTS_PER_WEEK } from "./useStatehelmTracker";
 import { resolveZoneKey } from "./useZoneKeys";
 import { loadTravelConfig } from "./useTravelConfig";
-import { assignGifts, buildPickupStops } from "./statehelmPlannerLogic";
+import {
+  assignGifts,
+  buildPickupStops,
+  buildTurnInStop,
+  claimedNpcKeys,
+  giftRecipientNames,
+  groupAssignmentsByVault,
+  remainingGiftsByNpc,
+  selectNeedingGiftStatuses,
+  type PlannerRouteStop,
+} from "./statehelmPlannerLogic";
 
 /** One vault→NPC gift candidate from the backend matcher. */
 export interface StatehelmGiftMatch {
@@ -49,12 +59,6 @@ export interface PlannedRoute {
   total_hops: number;
 }
 
-interface RouteStop {
-  zone: string;
-  purpose: string;
-  details: string;
-}
-
 export function useStatehelmPlanner() {
   const gameState = useGameStateStore();
   const settingsStore = useSettingsStore();
@@ -86,22 +90,16 @@ export function useStatehelmPlanner() {
 
   /** NPCs that still want gifts this week and aren't excluded. */
   const needingGifts = computed(() =>
-    tracker.npcStatuses.value.filter(
-      (s) =>
-        s.giftTracking &&
-        s.giftsThisWeek < s.maxGifts &&
-        !excludedNpcKeys.value.has(s.npc.key) &&
-        !planningHiddenNpcKeys.value.has(s.npc.key),
+    selectNeedingGiftStatuses(
+      tracker.npcStatuses.value,
+      excludedNpcKeys.value,
+      planningHiddenNpcKeys.value,
     ),
   );
 
-  const remainingByNpc = computed(() => {
-    const out: Record<string, number> = {};
-    for (const s of tracker.npcStatuses.value) {
-      out[s.npc.key] = Math.max(0, s.maxGifts - s.giftsThisWeek);
-    }
-    return out;
-  });
+  const remainingByNpc = computed(() =>
+    remainingGiftsByNpc(tracker.npcStatuses.value),
+  );
 
   function vaultMeta(vaultKey: string): { area: string | null; label: string } {
     const detail = gameState.storageVaultsByKey[vaultKey];
@@ -116,7 +114,7 @@ export function useStatehelmPlanner() {
    * Greedy assignment over the backend-ordered matches (Love first, higher
    * pref first): each (vault, item) stack goes to the highest-benefit NPC
    * that still has weekly gifts remaining. Never exceeds the remaining
-   * weekly counts from the tracker (manual entries included).
+   * weekly counts from the tracker (snapshot baseline + live gift rows).
    */
   const assignments = computed<GiftAssignment[]>(() => {
     const claimed = assignGifts(
@@ -130,7 +128,7 @@ export function useStatehelmPlanner() {
     });
   });
 
-  // P2-1: assignments recompute live from the tracker (gifts, +/- to cap),
+  // P2-1: assignments recompute live from the tracker (weekly gift counts),
   // but the rendered route is a point-in-time plan — drop it the moment the
   // tables change, mirroring TripPlannerWidget's input watchers.
   watch(assignments, () => {
@@ -138,26 +136,11 @@ export function useStatehelmPlanner() {
   });
 
   /** Assignments grouped by vault for the match table. */
-  const vaultGroups = computed<VaultGiftGroup[]>(() => {
-    const groups = new Map<string, GiftAssignment[]>();
-    for (const a of assignments.value) {
-      const list = groups.get(a.match.vault_key) ?? [];
-      list.push(a);
-      groups.set(a.match.vault_key, list);
-    }
-    return [...groups.entries()]
-      .map(([vaultKey, list]) => ({
-        vaultKey,
-        vaultLabel: list[0].vaultLabel,
-        vaultArea: list[0].vaultArea,
-        assignments: list,
-      }))
-      .sort((a, b) => a.vaultLabel.localeCompare(b.vaultLabel));
-  });
+  const vaultGroups = computed<VaultGiftGroup[]>(() =>
+    groupAssignmentsByVault(assignments.value),
+  );
 
-  const assignedNpcKeys = computed(() => [
-    ...new Set(assignments.value.map((a) => a.match.npc_key)),
-  ]);
+  const assignedNpcKeys = computed(() => claimedNpcKeys(assignments.value));
 
   // Generation guard (shape from useChatRequestGuard): a rapid floor change can
   // start a second load before the first IPC resolves. Only the newest call
@@ -202,25 +185,18 @@ export function useStatehelmPlanner() {
     if (assignments.value.length === 0) return;
     planning.value = true;
     try {
-      const stops: RouteStop[] = buildPickupStops(
+      const stops: PlannerRouteStop[] = buildPickupStops(
         vaultGroups.value.map((g) => ({
           vaultArea: g.vaultArea,
           vaultLabel: g.vaultLabel,
           items: g.assignments.map((a) => a.match.item_name),
         })),
       );
-      const recipients = assignedNpcKeys.value
-        .map(
-          (k) =>
-            tracker.npcStatuses.value.find((s) => s.npc.key === k)?.npc.name ??
-            k,
-        )
-        .join(", ");
-      stops.push({
-        zone: "AreaStatehelm",
-        purpose: "turn_in",
-        details: `Deliver gifts to ${recipients}`,
-      });
+      const recipients = giftRecipientNames(
+        assignedNpcKeys.value,
+        tracker.npcStatuses.value,
+      );
+      stops.push(buildTurnInStop(recipients));
 
       const areaName = gameState.world.area?.area_name;
       const startZone = resolveZoneKey(areaName) ?? "AreaSerbule";

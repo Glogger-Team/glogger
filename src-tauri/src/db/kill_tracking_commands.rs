@@ -2353,6 +2353,90 @@ mod tests {
     use crate::db::migrations::run_migrations;
     use rusqlite::Connection;
 
+    static TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    /// Panic-safe temp-dir guard: `Drop` removes the directory (best-effort)
+    /// even when an assertion unwinds.
+    struct TempDirGuard {
+        path: std::path::PathBuf,
+    }
+
+    impl std::ops::Deref for TempDirGuard {
+        type Target = std::path::Path;
+
+        fn deref(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn temp_dir(prefix: &str) -> TempDirGuard {
+        // Fresh per invocation (nanos + counter + create_dir retry) so a stale
+        // PID-recycled directory can never feed fixtures to a later run.
+        loop {
+            let n = TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let dir =
+                std::env::temp_dir().join(format!("{prefix}_{}_{nanos}_{n}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => break TempDirGuard { path: dir },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("tmp dir {}: {e}", dir.display()),
+            }
+        }
+    }
+
+    /// Panic-safe temp DB path: reserves a fresh file with `create_new` so a
+    /// stale PID-recycled path is never reused, and `Drop` removes the DB plus
+    /// its SQLite sidecars.
+    struct TempDbGuard {
+        path: std::path::PathBuf,
+    }
+
+    impl TempDbGuard {
+        fn new(prefix: &str) -> Self {
+            loop {
+                let n = TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .expect("clock")
+                    .as_nanos();
+                let path = std::env::temp_dir()
+                    .join(format!("{prefix}_{}_{nanos}_{n}.db", std::process::id()));
+                match std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&path)
+                {
+                    Ok(_) => break TempDbGuard { path },
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("temp db {}: {e}", path.display()),
+                }
+            }
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDbGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
+            for suffix in ["-wal", "-shm", "-journal"] {
+                let _ = std::fs::remove_file(format!("{}{suffix}", self.path.display()));
+            }
+        }
+    }
+
     fn setup() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         // Mirror production: cascades are only meaningful with FKs enforced.
@@ -3243,12 +3327,8 @@ mod tests {
     fn sqlite_export_round_trips() {
         use super::{ExportedEnemy, ExportedLoot};
 
-        let path = std::env::temp_dir().join(format!(
-            "glogger_sqlite_roundtrip_{}.db",
-            std::process::id()
-        ));
-        let path_str = path.to_string_lossy().to_string();
-        let _ = std::fs::remove_file(&path);
+        let db_guard = TempDbGuard::new("glogger_sqlite_roundtrip");
+        let path_str = db_guard.path().to_string_lossy().to_string();
 
         let original = vec![
             ExportedEnemy {
@@ -3284,7 +3364,6 @@ mod tests {
         );
 
         let parsed = super::parse_sqlite_drop_data(&path_str).expect("parse sqlite export");
-        let _ = std::fs::remove_file(&path);
 
         assert_eq!(parsed.len(), 2);
 
@@ -3537,8 +3616,7 @@ mod tests {
             eprintln!("smoke skipped: no profile copy at {profile} (set GLOGGER_SMOKE_PROFILE)");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("glogger-join-smoke-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = temp_dir("glogger-join-smoke");
         // Sidecars keep SQLite's own suffix convention (`X.db-wal` next to
         // `X.db`) so either copy opens with its journal intact.
         for (src_name, before_name, after_name) in [
@@ -3782,7 +3860,6 @@ mod tests {
         for detail in &plan {
             eprintln!("smoke plan: {detail}");
         }
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     // ── Combat session summary tests ───────────────────────────────────────

@@ -92,7 +92,7 @@
 import { ref, computed, onMounted } from "vue";
 import { useViewPrefs } from "../../composables/useViewPrefs";
 import { formatAnyTimestamp } from "../../composables/useTimestamp";
-import { easternOffsetMinutes } from "../../composables/useStatehelmTracker";
+import { easternOffsetMinutes } from "../../composables/statehelmTrackerLogic";
 
 export interface TimeRange {
   start: string;

@@ -172,14 +172,11 @@ fn row_to_node(row: &rusqlite::Row<'_>) -> rusqlite::Result<OpenMultihitNode> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::migrations::run_migrations;
     use crate::survey::persistence;
     use crate::survey::types::{SessionStartTrigger, SurveyUseKind};
 
     fn fresh_db() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        run_migrations(&conn, None).unwrap();
-        conn
+        crate::db::test_db::connection()
     }
 
     /// Create a session + use so the foreign key on open_multihit_nodes is satisfied.

@@ -173,6 +173,10 @@ const PLAYER_BATCH_RETRY_CAP: u32 = 3;
 /// Cadence for periodic `item_quantity_history` snapshots while live (plan
 /// `docs/plans/owned-quantity-tracking.md` Phases 4–5).
 const ITEM_SNAPSHOT_INTERVAL: Duration = Duration::from_secs(30 * 60);
+/// Cadence for live periodic `currency_quantity_history` snapshots (plan
+/// `docs/plans/owned-quantity-tracking.md` Phase 2: "e.g. every 30 minutes
+/// while active").
+const CURRENCY_SNAPSHOT_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
 /// Stage a rolled-back survey gain for the batch-end retry, bounded by
 /// [`MAX_SURVEY_TAG_RETRIES`]. Overflow gains stay untagged with no qty
@@ -307,6 +311,9 @@ pub struct DataIngestCoordinator<R: Runtime = Wry> {
     player_reset_seen: bool,
     /// Last successful periodic `item_quantity_history` snapshot run.
     last_item_snapshot_at: Option<std::time::Instant>,
+    /// Last time a periodic `currency_quantity_history` snapshot ran (or the
+    /// live-mode transition seeded it). Session boundaries write separately.
+    last_currency_snapshot_at: Option<std::time::Instant>,
 }
 
 impl<R: Runtime> DataIngestCoordinator<R> {
@@ -358,6 +365,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             player_retry_batch_start: None,
             player_reset_seen: false,
             last_item_snapshot_at: None,
+            last_currency_snapshot_at: None,
         })
     }
 
@@ -385,8 +393,55 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         Some((c.to_string(), s.to_string()))
     }
 
-    /// Whether at least one log watcher is actively tailing. Periodic item
-    /// snapshots are gated on this so a stopped background poll writes nothing.
+    /// Write one `session_boundary` currency snapshot for an identity (login,
+    /// logout, live-mode entry, or explicit player-tail stop). No-op when the
+    /// identity has no `game_state_currencies` rows yet.
+    fn record_session_boundary_snapshot(
+        &self,
+        character_name: &str,
+        server_name: &str,
+        timestamp: &str,
+    ) -> usize {
+        match self.db_pool.get_write() {
+            Ok(conn) => {
+                match crate::db::currency_history_commands::snapshot_game_state_currencies_atomic(
+                    &conn,
+                    character_name,
+                    server_name,
+                    timestamp,
+                    crate::db::currency_history_commands::SOURCE_SESSION_BOUNDARY,
+                ) {
+                    Ok(n) => {
+                        if n > 0 {
+                            startup_log!(
+                                "Currency history session_boundary snapshot: {} row(s) for {} on {}",
+                                n,
+                                character_name,
+                                server_name
+                            );
+                        }
+                        n
+                    }
+                    Err(e) => {
+                        eprintln!(
+                            "[coordinator] currency history session_boundary snapshot failed: {e}"
+                        );
+                        0
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!(
+                    "[coordinator] currency history session_boundary snapshot skipped, pool checkout failed: {e}"
+                );
+                0
+            }
+        }
+    }
+
+    /// Whether at least one log watcher is actively tailing. Periodic and
+    /// stop-time snapshots are gated on this so a stopped/background polling
+    /// loop does not keep writing history rows.
     fn has_active_tail_watcher(&self) -> bool {
         self.player_watcher.as_ref().is_some_and(|w| w.is_active())
             || self.chat_watcher.as_ref().is_some_and(|w| w.is_active())
@@ -446,6 +501,57 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                 false
             }
         }
+    }
+
+    /// Record a periodic `game_state_currencies` snapshot when the live poll
+    /// is due (30-minute cadence) and tailing is active. Returns whether rows
+    /// were inserted.
+    fn maybe_record_periodic_currency_snapshot(&mut self, now: std::time::Instant) -> bool {
+        if !self.game_state.is_live() || !self.has_active_tail_watcher() {
+            return false;
+        }
+        let Some((character, server)) = self.active_character_server() else {
+            return false;
+        };
+        if let Some(last) = self.last_currency_snapshot_at
+            && now.saturating_duration_since(last) < CURRENCY_SNAPSHOT_INTERVAL
+        {
+            return false;
+        }
+        let timestamp = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
+        let inserted = match self.db_pool.get_write() {
+            Ok(conn) => {
+                match crate::db::currency_history_commands::snapshot_game_state_currencies_atomic(
+                    &conn,
+                    &character,
+                    &server,
+                    &timestamp,
+                    crate::db::currency_history_commands::SOURCE_PERIODIC,
+                ) {
+                    Ok(n) => n,
+                    Err(e) => {
+                        eprintln!("[coordinator] currency history periodic snapshot failed: {e}");
+                        0
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!(
+                    "[coordinator] currency history periodic snapshot skipped, pool checkout failed: {e}"
+                );
+                0
+            }
+        };
+        self.last_currency_snapshot_at = Some(now);
+        if inserted > 0 {
+            startup_log!(
+                "Currency history periodic snapshot: {} row(s) for {} on {}",
+                inserted,
+                character,
+                server
+            );
+        }
+        inserted > 0
     }
 
     /// Adopt a Player.log session's own character as the ingest identity.
@@ -642,6 +748,12 @@ impl<R: Runtime> DataIngestCoordinator<R> {
     /// Stop player log tailing
     pub fn stop_player_log_tailing(&mut self) -> Result<(), String> {
         if let Some(mut watcher) = self.player_watcher.take() {
+            if self.game_state.is_live()
+                && let Some((character, server)) = self.active_character_server()
+            {
+                let timestamp = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
+                self.record_session_boundary_snapshot(&character, &server, &timestamp);
+            }
             watcher.stop();
 
             // Save position to database
@@ -1075,9 +1187,19 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             self.game_state.set_live_mode();
             self.catch_up_chat_servers.clear();
             self.catch_up_servers_scanned = false;
-            self.last_item_snapshot_at = Some(std::time::Instant::now());
+            let timestamp = Timestamp::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
+            if self.has_active_tail_watcher()
+                && let Some((character, server)) = self.active_character_server()
+            {
+                self.record_session_boundary_snapshot(&character, &server, &timestamp);
+            }
+            let now = std::time::Instant::now();
+            self.last_item_snapshot_at = Some(now);
+            self.last_currency_snapshot_at = Some(now);
         }
-        self.maybe_record_periodic_item_snapshot(std::time::Instant::now());
+        let now = std::time::Instant::now();
+        self.maybe_record_periodic_item_snapshot(now);
+        self.maybe_record_periodic_currency_snapshot(now);
 
         // Drain raw lines from watchers into the debug capture temp file
         if self.debug_capture.is_active() {
@@ -1346,6 +1468,12 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         // cleared the active pair mid-batch. Leading lines consult the
         // pre-batch pair; everything after the first marker resolves live.
         let mut identity_mutated = false;
+        // The watcher emits ServerDetected before CharacterLogin for one login
+        // marker. Preserve the pre-ServerDetected pair so the login boundary
+        // (and previous-identity switch boundary) uses the old server, not the
+        // just-detected new one. Outer Some means "ServerDetected observed";
+        // inner None means the identity was already cleared (e.g. after logout).
+        let mut pre_server_event_identity: Option<Option<(String, String)>> = None;
 
         // Get timezone offset for converting Chat.log local timestamps to UTC
         let tz_offset = self
@@ -1377,6 +1505,12 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         // a retry that still fails leaves the gain unattributed (an
         // in-window later use may still reclaim it via retro-claim).
         let mut survey_tag_retries: Vec<PendingSurveyTag> = Vec::new();
+        // Session-boundary currency snapshots are deferred until the whole
+        // batch drain has applied its chat rows: a login marker precedes the
+        // batch's ChatMessage events, and writing its boundary first would
+        // stamp an absolute observation at poll time before later chat rows
+        // (with earlier log timestamps) and corrupt the delta chain.
+        let mut pending_session_boundaries: Vec<(String, String, String)> = Vec::new();
 
         // The watcher's file name scopes per-line byte offsets to one log
         // generation (chat logs are dated per-day files): the ledger guards'
@@ -1843,6 +1977,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // Update game state so the chat drain attributes to this server
                     // (unconditional: ingest identity must move even if the
                     // settings write failed, or the drain stalls).
+                    pre_server_event_identity = Some(self.active_character_server());
                     self.game_state.set_active_server_name(&server_name);
                     // A session signal moved the active pair: later untagged
                     // lines resolve live, never against the pre-batch pair.
@@ -1862,6 +1997,10 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // name feeds user_characters, settings identity, and
                     // planner reconciliation below.
                     let character_name = character_name.trim().to_string();
+                    let was_live = self.game_state.is_live();
+                    let previous_identity = pre_server_event_identity
+                        .take()
+                        .unwrap_or_else(|| self.active_character_server());
                     // Chat log also detects character login — update active
                     // character first, emit last (mirrors the server arm:
                     // the frontend installs the backend snapshot on reload,
@@ -1955,6 +2094,26 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // A session signal moved the active pair: later untagged
                     // lines resolve live, never against the pre-batch pair.
                     identity_mutated = true;
+                    if was_live {
+                        let boundary_ts = crate::db::game_state_commands::normalize_contract_ts(
+                            &format_db_timestamp(timestamp),
+                        );
+                        if let Some((prev_char, prev_server)) = previous_identity
+                            && (prev_char != character_name || prev_server != server)
+                        {
+                            pending_session_boundaries.push((
+                                prev_char,
+                                prev_server,
+                                boundary_ts.clone(),
+                            ));
+                        }
+                        pending_session_boundaries.push((
+                            character_name.clone(),
+                            server.clone(),
+                            boundary_ts,
+                        ));
+                        self.last_currency_snapshot_at = Some(std::time::Instant::now());
+                    }
                     // Emit only when the pair actually persisted (above);
                     // on failure the frontend keeps its coherent old pair
                     // instead of installing a mismatched snapshot.
@@ -1964,7 +2123,11 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                             .ok();
                     }
                 }
-                LogEvent::CharacterLogout { character_name, .. } => {
+                LogEvent::CharacterLogout {
+                    character_name,
+                    timestamp,
+                } => {
+                    pre_server_event_identity = None;
                     // A logout ends the session: trailing `None`-tagged lines
                     // must not inherit the stale pair. The owning session's
                     // logout clears the server half of the in-memory
@@ -1975,11 +2138,30 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // A foreign logout never wipes the live identity. The
                     // logout-then-trailing-`None` sequence is pinned in
                     // `session_identity_tests`, through the functions below.
+                    if self.game_state.is_live()
+                        && logout_clears_identity(
+                            self.game_state.get_active_character(),
+                            &character_name,
+                        )
+                        && let Some((active_char, active_server)) = self.active_character_server()
+                    {
+                        let boundary_ts = crate::db::game_state_commands::normalize_contract_ts(
+                            &format_db_timestamp(timestamp),
+                        );
+                        pending_session_boundaries.push((active_char, active_server, boundary_ts));
+                    }
                     apply_chat_logout_identity(&mut self.game_state, &character_name);
                     identity_mutated = true;
                 }
                 _ => {}
             }
+        }
+        // Flush session-boundary snapshots only after every chat row in the
+        // batch has been applied, so the bounded overlay sees the full batch
+        // and no boundary lands before same-batch chat rows with older log
+        // timestamps.
+        for (character, server, boundary_ts) in pending_session_boundaries {
+            self.record_session_boundary_snapshot(&character, &server, &boundary_ts);
         }
         // Batch-end retry for survey tags that failed mid-batch (TODO 53):
         // one more pass over the staged gains through the same atomic unit.
@@ -4046,14 +4228,27 @@ mod retryable_switch_tests {
     }
 
     fn tmpdir(tag: &str) -> TempDirGuard {
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "retryable_switch_{}_{}_{n}",
-            tag,
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
-        TempDirGuard { path: dir }
+        // Fresh per invocation: pid+counter alone is reused after PID recycle,
+        // so a prior run whose best-effort Drop cleanup failed can leave a
+        // same-named directory with stale fixtures. `create_dir` refuses to
+        // reuse an existing directory; nanos keep the retried name distinct.
+        loop {
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let dir = std::env::temp_dir().join(format!(
+                "retryable_switch_{}_{}_{nanos}_{n}",
+                tag,
+                std::process::id()
+            ));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => break TempDirGuard { path: dir },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("tmp dir {}: {e}", dir.display()),
+            }
+        }
     }
 
     /// Login marker plus caller-supplied plain chat lines. Plain lines
@@ -4710,14 +4905,29 @@ mod retryable_player_drain_tests {
     }
 
     fn tmpdir(tag: &str) -> TempDirGuard {
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "retryable_player_drain_{}_{}_{n}",
-            tag,
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
-        TempDirGuard { path: dir }
+        // Fresh per invocation: pid+counter alone is reused after PID recycle,
+        // so a prior run whose best-effort Drop cleanup failed can leave a
+        // same-named directory with stale fixtures (e.g. a leftover
+        // Chat-missing.log made missing_switch_target_stashed_and_retried's
+        // first poll succeed). `create_dir` refuses to reuse an existing
+        // directory; nanos keep the retried name distinct.
+        loop {
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let dir = std::env::temp_dir().join(format!(
+                "retryable_player_drain_{}_{}_{nanos}_{n}",
+                tag,
+                std::process::id()
+            ));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => break TempDirGuard { path: dir },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("tmp dir {}: {e}", dir.display()),
+            }
+        }
     }
 
     /// Login marker plus caller-supplied plain chat lines (same surface as
@@ -5237,6 +5447,307 @@ mod retryable_player_drain_tests {
             "no periodic snapshot without an active watcher"
         );
         assert_eq!(count_periodic(), 1);
+    }
+    #[test]
+    fn periodic_currency_snapshot_records_every_30_minutes_while_live() {
+        let dir = tmpdir("currency-periodic");
+        let app = tauri::test::mock_app();
+        let pool = pool();
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute(
+                "INSERT INTO game_state_currencies
+                    (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+                 VALUES ('Switcher','Dreva','GOLD',123.6,'2026-10-26','snapshot')",
+                [],
+            )
+            .unwrap();
+        }
+        let mut coord = coordinator(pool.clone(), &dir, &app);
+        let log = dir.join("Chat.log");
+        std::fs::write(&log, "").expect("chat log fixture");
+        let mut watcher = crate::log_watchers::ChatLogWatcher::new(log);
+        watcher.start().expect("chat watcher start");
+        coord.chat_watcher = Some(watcher);
+        coord.game_state.set_active_character_name("Switcher");
+        coord.game_state.set_active_server_name("Dreva");
+        coord.game_state.set_live_mode();
+        let t0 = std::time::Instant::now();
+        coord.last_currency_snapshot_at = Some(t0);
+        let count_periodic = || -> i64 {
+            pool.get()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM currency_quantity_history WHERE source = 'periodic'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        assert!(
+            !coord.maybe_record_periodic_currency_snapshot(t0 + Duration::from_secs(29 * 60)),
+            "not due before 30 minutes"
+        );
+        assert_eq!(count_periodic(), 0);
+        assert!(
+            coord.maybe_record_periodic_currency_snapshot(t0 + Duration::from_secs(30 * 60)),
+            "due at 30 minutes"
+        );
+        {
+            let conn = pool.get().expect("read conn");
+            let (amount, delta, source): (i64, i64, String) = conn
+                .query_row(
+                    "SELECT amount, delta, source FROM currency_quantity_history
+                     WHERE source = 'periodic'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .expect("periodic history row");
+            assert_eq!(amount, 124, "game_state_currencies f64 rounds");
+            assert_eq!(delta, 0);
+            assert_eq!(source, "periodic");
+        }
+        assert!(
+            !coord.maybe_record_periodic_currency_snapshot(t0 + Duration::from_secs(31 * 60)),
+            "cadence resets after a snapshot"
+        );
+        assert_eq!(count_periodic(), 1);
+        // Tailing stops (watcher dropped): no further periodic rows even after
+        // the interval elapses.
+        coord.chat_watcher = None;
+        assert!(
+            !coord.maybe_record_periodic_currency_snapshot(t0 + Duration::from_secs(120 * 60)),
+            "no periodic snapshot without an active watcher"
+        );
+        assert_eq!(count_periodic(), 1);
+    }
+
+    #[test]
+    fn live_login_and_logout_write_session_boundary_currency_snapshots() {
+        let dir = tmpdir("currency-boundary");
+        let app = tauri::test::mock_app();
+        let pool = pool();
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute(
+                "INSERT INTO game_state_currencies
+                    (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+                 VALUES ('Switcher','Dreva','GOLD',500,'2026-10-26','snapshot')",
+                [],
+            )
+            .unwrap();
+        }
+        let mut coord = coordinator(pool.clone(), &dir, &app);
+        let count_boundary = || -> i64 {
+            pool.get()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM currency_quantity_history WHERE source = 'session_boundary'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        let login_ts = parse_db_timestamp("2026-10-26 12:00:00").expect("login ts");
+        assert!(
+            coord
+                .process_chat_events(vec![LogEvent::CharacterLogin {
+                    character_name: "Switcher".to_string(),
+                    timestamp: login_ts,
+                    area: None,
+                    server_name: Some("Dreva".to_string()),
+                }])
+                .is_ok()
+        );
+        assert_eq!(
+            count_boundary(),
+            0,
+            "catch-up/replay login must not write a current-value boundary"
+        );
+
+        coord.game_state.set_live_mode();
+        let logout_ts = parse_db_timestamp("2026-10-26 12:05:00").expect("logout ts");
+        assert!(
+            coord
+                .process_chat_events(vec![LogEvent::CharacterLogout {
+                    character_name: "Switcher".to_string(),
+                    timestamp: logout_ts,
+                }])
+                .is_ok()
+        );
+        assert_eq!(
+            count_boundary(),
+            1,
+            "live logout writes a boundary snapshot"
+        );
+
+        let login2_ts = parse_db_timestamp("2026-10-26 12:10:00").expect("login2 ts");
+        assert!(
+            coord
+                .process_chat_events(vec![LogEvent::CharacterLogin {
+                    character_name: "Switcher".to_string(),
+                    timestamp: login2_ts,
+                    area: None,
+                    server_name: Some("Dreva".to_string()),
+                }])
+                .is_ok()
+        );
+        assert_eq!(count_boundary(), 2, "live login writes a boundary snapshot");
+        let conn = pool.get().expect("read conn");
+        let rows: Vec<(String, i64, i64, String)> = conn
+            .prepare(
+                "SELECT timestamp, amount, delta, source FROM currency_quantity_history
+                 WHERE source = 'session_boundary' ORDER BY timestamp, rowid",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "2026-10-26 12:05:00".to_string(),
+                    500,
+                    0,
+                    "session_boundary".to_string()
+                ),
+                (
+                    "2026-10-26 12:10:00".to_string(),
+                    500,
+                    0,
+                    "session_boundary".to_string()
+                ),
+            ]
+        );
+        // Repeated stop with no player watcher left must not add a boundary.
+        assert!(coord.stop_player_log_tailing().is_ok());
+        assert_eq!(count_boundary(), 2);
+    }
+
+    #[test]
+    fn live_cross_server_login_boundary_uses_pre_server_detected_identity() {
+        let dir = tmpdir("currency-cross-server");
+        let app = tauri::test::mock_app();
+        let pool = pool();
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute_batch(
+                "INSERT INTO game_state_currencies
+                    (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+                 VALUES
+                    ('Old','ServerA','GOLD',100,'2026-10-26','snapshot'),
+                    ('Old','ServerB','GOLD',999,'2026-10-26','snapshot');",
+            )
+            .unwrap();
+        }
+        let mut coord = coordinator(pool.clone(), &dir, &app);
+        coord.game_state.set_active_character_name("Old");
+        coord.game_state.set_active_server_name("ServerA");
+        coord.game_state.set_live_mode();
+        let login_ts = parse_db_timestamp("2026-10-26 12:00:00").expect("login ts");
+        // Real watcher order: ServerDetected (new server) then CharacterLogin.
+        assert!(
+            coord
+                .process_chat_events(vec![
+                    LogEvent::ServerDetected {
+                        server_name: "ServerB".to_string(),
+                        character_name: "New".to_string(),
+                        timezone_offset_seconds: None,
+                    },
+                    LogEvent::CharacterLogin {
+                        character_name: "New".to_string(),
+                        timestamp: login_ts,
+                        area: None,
+                        server_name: Some("ServerB".to_string()),
+                    },
+                ])
+                .is_ok()
+        );
+        let conn = pool.get().expect("read conn");
+        let rows: Vec<(String, String, i64)> = conn
+            .prepare(
+                "SELECT character_name, server_name, amount FROM currency_quantity_history
+                 WHERE source = 'session_boundary' ORDER BY character_name, server_name",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![("Old".to_string(), "ServerA".to_string(), 100)],
+            "boundary must use pre-ServerDetected server for the previous identity"
+        );
+    }
+
+    #[test]
+    fn live_login_after_logout_does_not_write_hybrid_previous_boundary() {
+        let dir = tmpdir("currency-post-logout");
+        let app = tauri::test::mock_app();
+        let pool = pool();
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute_batch(
+                "INSERT INTO game_state_currencies
+                    (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+                 VALUES ('Old','ServerA','GOLD',100,'2026-10-26','snapshot');",
+            )
+            .unwrap();
+        }
+        let mut coord = coordinator(pool.clone(), &dir, &app);
+        coord.game_state.set_active_character_name("Old");
+        coord.game_state.set_active_server_name("ServerA");
+        coord.game_state.set_live_mode();
+        let logout_ts = parse_db_timestamp("2026-10-26 12:05:00").expect("logout ts");
+        assert!(
+            coord
+                .process_chat_events(vec![LogEvent::CharacterLogout {
+                    character_name: "Old".to_string(),
+                    timestamp: logout_ts,
+                }])
+                .is_ok()
+        );
+        let login_ts = parse_db_timestamp("2026-10-26 12:10:00").expect("login ts");
+        assert!(
+            coord
+                .process_chat_events(vec![
+                    LogEvent::ServerDetected {
+                        server_name: "ServerA".to_string(),
+                        character_name: "New".to_string(),
+                        timezone_offset_seconds: None,
+                    },
+                    LogEvent::CharacterLogin {
+                        character_name: "New".to_string(),
+                        timestamp: login_ts,
+                        area: None,
+                        server_name: Some("ServerA".to_string()),
+                    },
+                ])
+                .is_ok()
+        );
+        let conn = pool.get().expect("read conn");
+        let rows: Vec<(String, String, String)> = conn
+            .prepare(
+                "SELECT character_name, server_name, timestamp FROM currency_quantity_history
+                 WHERE source = 'session_boundary' ORDER BY timestamp",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![(
+                "Old".to_string(),
+                "ServerA".to_string(),
+                "2026-10-26 12:05:00".to_string()
+            )],
+            "only the logout boundary is written; no hybrid Old/ServerA boundary at New's login"
+        );
     }
 }
 

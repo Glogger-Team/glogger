@@ -97,7 +97,7 @@ const knownIssues: KnownIssue[] = [
     severity: "bug",
     title: "Item quantities may be inaccurate",
     description:
-      "The Player.log doesn't always provide exact stack sizes. Glogger infers quantities from chat status messages, but this isn't always reliable. Run Export Storage as JSON in Settings → VIP and import it for accurate data.",
+      "Item quantities come from Storage report imports, not Player.log. Run Export Storage as JSON in Settings → VIP and import it on the Inventory screen; until a storage report is imported, quantities may be missing or incomplete.",
   },
   {
     id: "rez-tracker",
@@ -168,16 +168,16 @@ const limitations: KnownIssue[] = [
   {
     id: "no-item-mods",
     severity: "limitation",
-    title: "Item mods/augments not shown in live inventory",
+    title: "Item mods/augments need a Storage report",
     description:
-      "The Player.log doesn't include TSys mod or augment data for items. This information is only available through Export Storage as JSON in Settings → VIP. Report imports do include this data.",
+      "TSys mod and augment data comes from Storage report imports, not from chat or logs. Run Export Storage as JSON in Settings → VIP and import it on the Inventory screen to see mods and augments.",
   },
   {
     id: "no-equipment-details",
     severity: "limitation",
     title: "Current equipment lacks item details",
     description:
-      "The Player.log only provides appearance keys for equipped items, not full item names or stats. A detailed equipment view would require the VIP JSON export.",
+      "Storage reports carry your full inventory but no worn-vs-carried flag, so glogger can't tell which items are currently equipped. A per-slot equipped-item field in the Storage report would enable this view.",
   },
   {
     id: "session-only-feeds",

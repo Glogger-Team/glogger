@@ -17,6 +17,7 @@ The Price Helper is not a separate screen. It's a mode toggle on any crafting pr
 ## Data Storage
 
 Pricing data lives directly on the `crafting_projects` table (added in migration v20):
+
 - `fee_config` — JSON column storing the fee structure
 - `customer_provides` — JSON column mapping material keys to customer-supplied quantities
 
@@ -25,6 +26,7 @@ This means pricing data persists with the project and is included when duplicati
 ## Fee Configuration
 
 Three fee components, all combinable:
+
 - **Per-craft fee** — flat gold amount multiplied by total craft count across all entries
 - **Material %** — percentage of material cost, with configurable basis:
   - `total` — percentage of all materials (yours + theirs)
@@ -41,20 +43,22 @@ Global default fee configuration is stored via `useViewPrefs('price-helper-defau
 ## Files
 
 The pricing feature is integrated into existing Projects files:
+
 - `src/components/Crafting/ProjectsTab.vue` — orchestrator (pricing state, fee save/load, price resolution)
 - `src/components/Crafting/ProjectRecipePanel.vue` — pricing toggle button + fee config section
 - `src/components/Crafting/ProjectMaterialsPanel.vue` — customer-provides column + pricing summary
 - `src/composables/usePriceCalculator.ts` — reactive fee calculation logic
-- `src/composables/useRecipeCost.ts` — material price resolution (market/craft/vendor)
+- `src/composables/useRecipeCost.ts` — reactive material price resolution (delegates pure math to `recipeCostLogic.ts`, which also owns `formatGold`)
 - `src-tauri/src/db/crafting_commands.rs` — project CRUD includes fee_config and customer_provides
 
 ## Material Price Resolution
 
-When pricing mode is active, material prices are resolved after the standard material resolution completes. Prices use the same priority as `useRecipeCost`: market price > vendor fallback (value x 1.5). Dynamic/keyword ingredients show as unpriced.
+When pricing mode is active, material prices are resolved after the standard material resolution completes. Prices use the same priority as `useRecipeCost`: market price > vendor fallback (value x 2). Dynamic/keyword ingredients show as unpriced.
 
 ## Design Decision: Integration vs Standalone
 
 The Price Helper was initially built as a standalone tab with its own DB tables (`price_helper_quotes`, `price_helper_entries`). It was integrated into Projects because:
+
 - Nearly all data and resolution logic overlapped with Projects
 - Users would need to constantly swap between tabs
 - Adding pricing as a project mode eliminates duplication and provides a seamless workflow

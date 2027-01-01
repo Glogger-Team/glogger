@@ -1,6 +1,6 @@
 # Widget: Statehelm Gifting
 
-> Restored 2026-11-21: weekly counts flow from `game_state_gift_log` (JSON `FavorDelta` + manual gifts), not `LocalPlayer:` lines.
+> Restored 2026-11-21: weekly counts flow from `game_state_gift_log` (JSON `DeltaFavor` chat gifts plus any manual gift rows inserted via unwired helpers), not `LocalPlayer:` lines.
 
 **ID:** `statehelm-summary` | **Default size:** Medium | **Component:** `widgets/StatehelmSummaryWidget.vue`
 

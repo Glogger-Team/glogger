@@ -903,6 +903,43 @@ mod tests {
 
     static SEQ: AtomicU64 = AtomicU64::new(0);
 
+    /// Panic-safe temp-dir guard: `Drop` removes the directory (best-effort)
+    /// even when an assertion unwinds. Bind it before the pool so it drops last.
+    struct TempDirGuard {
+        path: std::path::PathBuf,
+    }
+
+    impl std::ops::Deref for TempDirGuard {
+        type Target = std::path::Path;
+
+        fn deref(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn temp_dir(prefix: &str) -> TempDirGuard {
+        loop {
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let dir =
+                std::env::temp_dir().join(format!("{prefix}_{}_{nanos}_{n}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => break TempDirGuard { path: dir },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("tmp dir {}: {e}", dir.display()),
+            }
+        }
+    }
+
     /// Migrated in-memory DB wrapped in the app's pool type. Shared-cache
     /// memory URI so `reads` and `writes` hit the same DB. Unique name per
     /// call keeps tests isolated.
@@ -1217,13 +1254,8 @@ mod tests {
 
     #[test]
     fn manual_use_style_json_round_trips_new_fields() {
+        let dir = temp_dir("inv_details");
         let db = pool();
-        let dir = std::env::temp_dir().join(format!(
-            "inv_details_{}_{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
         let path = dir.join("TestChar_Dreva_items_2026-01-01-00-00-00Z.json");
         std::fs::write(
             &path,
@@ -1295,6 +1327,7 @@ mod tests {
 
     #[test]
     fn duplicate_import_backfill_never_clobbers_newer_values() {
+        let dir = temp_dir("inv_stale");
         // Fill-only semantics: re-importing an OLDER export after a newer one
         // populated the columns must not overwrite with NULLs or stale values.
         // The backfill UPDATE uses COALESCE per column, so NULLs in the file
@@ -1305,12 +1338,6 @@ mod tests {
         // Stale file: same timestamp would be needed for the duplicate path,
         // so write a variant report with the same timestamp but the detail
         // keys omitted (simulates an older export that never carried them).
-        let dir = std::env::temp_dir().join(format!(
-            "inv_stale_{}_{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
         let raw: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(FIXTURE).expect("read fixture"))
                 .expect("parse fixture");
@@ -1399,13 +1426,8 @@ mod tests {
     fn duplicate_import_backfill_matches_ordinals_within_vault() {
         // Two identical stacks in one vault must each receive their own
         // entry's details — not both receive the first entry's values.
+        let dir = temp_dir("inv_dupes");
         let db = pool();
-        let dir = std::env::temp_dir().join(format!(
-            "inv_dupes_{}_{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
         let path = dir.join("T_Dreva_items_2026-01-01-00-00-00Z.json");
         std::fs::write(
             &path,
@@ -1451,13 +1473,8 @@ mod tests {
         // Ordinal guard: a group whose stored count diverges from the file
         // (e.g. a row deleted out of band) must be skipped, not silently
         // mistagged onto the wrong twin.
+        let dir = temp_dir("inv_diverge");
         let db = pool();
-        let dir = std::env::temp_dir().join(format!(
-            "inv_diverge_{}_{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
         let path = dir.join("T_Dreva_items_2026-01-01-00-00-00Z.json");
         std::fs::write(
             &path,
@@ -1508,13 +1525,8 @@ mod tests {
 
     #[test]
     fn duplicate_import_backfill_fills_null_rarity_without_clobbering() {
+        let dir = temp_dir("inv_rarity");
         let db = pool();
-        let dir = std::env::temp_dir().join(format!(
-            "inv_rarity_{}_{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
         let path = dir.join("T_Dreva_items_2026-01-01-00-00-00Z.json");
         std::fs::write(
             &path,
@@ -1558,13 +1570,8 @@ mod tests {
 
     #[test]
     fn duplicate_import_refills_storage_rarity_by_instance() {
+        let dir = temp_dir("inv_storage_rarity");
         let db = pool();
-        let dir = std::env::temp_dir().join(format!(
-            "inv_storage_rarity_{}_{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
         let path = dir.join("T_Dreva_items_2026-01-01-00-00-00Z.json");
         std::fs::write(
             &path,
@@ -1616,13 +1623,8 @@ mod tests {
         // The game's extra-report bug: "???" name or empty name on the
         // Storage twin. Mirrors placeholder_report_is_rejected
         // (character_commands.rs).
+        let dir = temp_dir("inv_placeholder");
         let db = pool();
-        let dir = std::env::temp_dir().join(format!(
-            "inv_placeholder_{}_{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
         for (file, name) in [
             ("Test_Dreva_items_q.json", "???"),
             ("Test_Dreva_items_pad.json", "  ???  "),
@@ -1657,7 +1659,6 @@ mod tests {
             )
             .expect("count");
         assert_eq!(count, 0);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1698,6 +1699,7 @@ mod tests {
 
     #[test]
     fn import_trims_padded_character_and_server_and_reconciles_planner_rows() {
+        let dir = temp_dir("inv_padded_import");
         let db = pool();
         {
             let conn = db.get_write().expect("write conn");
@@ -1710,12 +1712,6 @@ mod tests {
             )
             .expect("seed fallback planner rows");
         }
-        let dir = std::env::temp_dir().join(format!(
-            "inv_padded_import_{}_{}",
-            std::process::id(),
-            SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).expect("tmp dir");
         let contents = std::fs::read_to_string(FIXTURE).expect("fixture read");
         let mut value: serde_json::Value = serde_json::from_str(&contents).expect("fixture json");
         value["Character"] = serde_json::json!("  TestPlayer  ");
@@ -1764,7 +1760,6 @@ mod tests {
             )
             .expect("gear owner");
         assert_eq!(gear_owner, "TestPlayer@Dreva");
-        std::fs::remove_dir_all(&dir).ok();
     }
 }
 

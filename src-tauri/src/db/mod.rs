@@ -14,6 +14,7 @@ pub mod character_identity;
 pub mod chat_commands;
 pub mod combat_wisdom_commands;
 pub mod crafting_commands;
+pub mod currency_history_commands;
 pub mod death_commands;
 pub mod farming_commands;
 pub mod game_state_commands;
@@ -34,6 +35,8 @@ pub mod recipe_items_commands;
 pub mod resuscitate_commands;
 pub mod roulette_commands;
 pub mod stall_tracker_commands;
+#[cfg(test)]
+pub(crate) mod test_db;
 // Reads survey_types (CDN-populated reference table) — useful raw material
 // for the future Analytics rebuild. No active consumer right now since the
 // legacy survey screen was removed; allow dead_code until that work lands.

@@ -47,7 +47,8 @@ the matching install hint when one is missing.
 ## Quickstart
 
 ```bash
-# First run: builds src-tauri/target/debug/glogger, starts Xvfb :99,
+# First run: builds the debug glogger binary ($CARGO_TARGET_DIR/debug/glogger;
+# defaults to this worktree's src-tauri/target), starts Xvfb :99,
 # Vite :1420, tauri-driver :4444, and creates a WebDriver session.
 python scripts/glogger-headless.py start
 

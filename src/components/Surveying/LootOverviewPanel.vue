@@ -67,7 +67,7 @@ import { computed } from "vue";
 import type { LootSummaryRow } from "../../stores/surveyTrackerStore";
 import DataTable, { type ColumnDef } from "../Shared/DataTable.vue";
 import ItemMinicard from "../Shared/Item/ItemMinicard.vue";
-import { formatGold } from "../../composables/useRecipeCost";
+import { formatGold } from "../../composables/recipeCostLogic";
 
 const props = defineProps<{
   rows: LootSummaryRow[];

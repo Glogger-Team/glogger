@@ -6,7 +6,7 @@ Tracks weekly gift progress for Statehelm NPCs. Each NPC accepts up to 5 gifts p
 
 Gift events are detected from `DeltaFavor` JSON chat events, dispatched in `chat_status_dispatch.rs`'s `E::FavorDelta` arm, which resolves the NPC via CDN data and applies the gift-cap/gift-taste rules. When a gift is detected:
 
-1. The favor delta is applied to `game_state_favor` (existing behavior)
+1. A favor event is appended to `favor_events`, and the NPC's `game_state_favor` row is touched up for name/recency (the row is not used for delta totals)
 2. A separate row is inserted into `game_state_gift_log` with the NPC key, timestamp, and favor delta for positive deltas on giftable NPCs (CDN gift tastes present and not in a gift-capped area; unknown CDN NPCs default to giftable). Drops and gift-capped-area events are skipped; scripted positive payouts on uncapped NPCs can still be logged because the JSON `DeltaFavor` line carries no `is_gift` flag
 3. The frontend composable watches the DB-backed favor data (`gameState.favor`, refreshed by `game-state-updated`) and reloads the gift log
 
@@ -31,7 +31,8 @@ Statehelm NPCs in future CDN updates appear automatically.
 ## Weekly Reset
 
 The week boundary is Monday 00:00 America/New_York, computed by
-`useStatehelmTracker.getCurrentWeekStart` (frontend; backend week helpers were
+`currentWeekStart` in `statehelmTrackerLogic.ts` (mirrored by the module-private
+`weekStart` computed in `useStatehelmTracker.ts`; backend week helpers were
 removed with the Player.log pipeline). Visible weekly counts merge the latest
 character export's `GiftsThisWeek` baseline with post-export
 `game_state_gift_log` rows (`gifted_at >= weekStart`; prior-week snapshots are
@@ -80,5 +81,6 @@ Each card displays:
 - Database migration: `src-tauri/src/db/migrations.rs` (v17)
 - Tauri commands: `src-tauri/src/db/game_state_commands.rs` (`get_gift_log`, `add_manual_gift`, `remove_last_gift`)
 - Frontend composable: `src/composables/useStatehelmTracker.ts`
+- Pure tracking logic (week boundaries, gift merging, target selection): `src/composables/statehelmTrackerLogic.ts`
 - UI: `src/components/Character/StatehelmView.vue`
 - Historical design record: [statehelm-gift-backfill.md](../../statehelm-gift-backfill.md) (retired with the Player.log pipeline)

@@ -1579,7 +1579,6 @@ fn item_cost_analysis_rows<C: DbRead + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::migrations::run_migrations;
     use crate::survey::persistence;
     use crate::survey::types::{SessionStartTrigger, SurveyUseKind, SurveyUseStatus};
     use rusqlite::Connection;
@@ -1603,9 +1602,7 @@ mod tests {
     }
 
     fn fresh_db() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        run_migrations(&conn, None).unwrap();
-        conn
+        crate::db::test_db::connection()
     }
 
     /// Insert a fully-populated session with two uses + corresponding

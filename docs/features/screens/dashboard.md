@@ -53,7 +53,7 @@ Self-contained components that bind store data to shared components. Each is a t
 
 - `gameStateStore` — live session data (skills, inventory, activity feeds, world state, currencies)
 - `watchwordAlertStore` — session watch alerts (for Watchword Alerts widget)
-- `useStatehelmTracker` composable — gift tracking (for Statehelm Gifting widget; DARK with it)
+- **`useStatehelmTracker` composable** — gift tracking (for Statehelm Gifts and Statehelm Gift Planner widgets)
 
 ### Component Hierarchy
 
@@ -81,8 +81,8 @@ Each widget is documented in its own file under `dashboard/`:
 | [Current Zone](dashboard/widget-current-zone.md) | Medium | Area + NPCs with favor ranks |
 | [Notes](dashboard/widget-notes.md) | Medium | Personal checklist (localStorage) |
 
-| [Critical Resources](dashboard/widget-critical-resources.md) | Medium | Tracked item quantities |
-| [Statehelm Gifting](dashboard/widget-statehelm-summary.md) *(DARK — unregistered)* | Medium | Weekly gift progress summary |
+| [Critical Resources](dashboard/widget-critical-resources.md) | Small | Tracked item quantities |
+| [Statehelm Gifts](dashboard/widget-statehelm-summary.md) | Medium | Weekly gift progress summary |
 | [Watchword Alerts](dashboard/widget-watchword-alerts.md) | Medium | Recent watchword match feed |
 | [Recipe Items](dashboard/widget-recipe-items.md) | Medium | Recipe scrolls/skill books in inventory, classified by learnability |
 | [Item Trends](dashboard/widget-item-trends.md) | Medium | Pinned item quantity history: latest totals, 30-day net, compact chart |

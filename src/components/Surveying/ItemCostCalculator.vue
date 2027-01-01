@@ -264,7 +264,7 @@ import { invoke } from "@tauri-apps/api/core";
 import SearchableSelect from "../Shared/SearchableSelect.vue";
 import NumberInput from "../Shared/NumberInput.vue";
 import AreaInline from "../Shared/Area/AreaInline.vue";
-import { formatGold } from "../../composables/useRecipeCost";
+import { formatGold } from "../../composables/recipeCostLogic";
 import { formatDuration } from "../../composables/useTimestamp";
 import type { ItemSourceAnalysis } from "../../stores/surveyTrackerStore";
 import SkeletonLoader from "../Shared/SkeletonLoader.vue";

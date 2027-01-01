@@ -17,7 +17,7 @@
         <div>
           <span class="text-sm">Watch Player.log on startup</span>
           <p class="text-text-muted text-xs mt-0.5">
-            Track skill gains, survey events, and other game activity.
+            Track session and area signals (login, chat-log path, area loads).
           </p>
         </div>
       </label>
