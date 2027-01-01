@@ -7,6 +7,7 @@ Implementation plan for per-screen contextual help integrated into PaneLayout.
 Help content lives in `src/help/` as TypeScript files exporting structured objects — one file per top-level screen. Each exports a record keyed by sub-tab ID.
 
 Content interface (`src/help/types.ts`):
+
 - `ScreenHelp`: title, summary (one sentence), sections (heading + body + optional tips), shortcuts
 - `HelpSection`: heading, body (plain text), optional tips array
 
@@ -21,6 +22,7 @@ Why TypeScript over markdown: no markdown rendering library in the project, stru
 ## Display Pattern
 
 Slide-in right panel (not modal/overlay) — users read help while viewing the screen.
+
 - ~320px fixed width, overlays center content
 - Semi-transparent edge, close on Escape or click-outside
 - CSS transition slide-in from right
@@ -30,6 +32,7 @@ Slide-in right panel (not modal/overlay) — users read help while viewing the s
 ## PaneLayout Integration
 
 Add optional `helpKey?: string` prop. When provided:
+
 - Center pane gets `relative` positioning
 - `?` button rendered absolutely at `top-2 right-2`
 - `ScreenHelpPanel` mounted inside, controlled by local ref
@@ -47,32 +50,37 @@ Target: readable in under 30 seconds per screen.
 ## Phases
 
 ### Phase 1: Infrastructure
-1. Create `ScreenHelp` type interface
-2. Create help content registry with key-based lookup
-3. Build `ScreenHelpPanel.vue` slide-in component
-4. Build `useScreenHelp.ts` composable (visibility, F1 shortcut)
-5. Add `helpKey` prop to `PaneLayout.vue`
+
+- Create `ScreenHelp` type interface
+- Create help content registry with key-based lookup
+- Build `ScreenHelpPanel.vue` slide-in component
+- Build `useScreenHelp.ts` composable (visibility, F1 shortcut)
+- Add `helpKey` prop to `PaneLayout.vue`
 
 ### Phase 2: Validate (Dashboard)
-6. Write dashboard help content
-7. Add `helpKey="dashboard"` to DashboardView
-8. Test full flow
+
+- Write dashboard help content
+- Add `helpKey="dashboard"` to DashboardView
+- Test full flow
 
 ### Phase 3: Core screens
-9. Character + 9 sub-tabs
-10. Crafting + 9 sub-tabs
-11. Economics + 4 sub-tabs
-12. Inventory + 3 sub-tabs
+
+- Character + 9 sub-tabs
+- Crafting + 9 sub-tabs
+- Economics + 5 sub-tabs
+- Inventory + 3 sub-tabs
 
 ### Phase 4: Remaining screens
-13. Chat Logs + 9 sub-tabs
-14. Search, Settings
-15. Data Browser + 11 browser types
-16. Surveying + sub-tabs
+
+- Chat Logs + 9 sub-tabs
+- Search, Settings
+- Data Browser + 11 browser types
+- Surveying + sub-tabs
 
 ### Phase 5: Polish
-17. "First visit" pulse indicator on `?` button
-18. "Show tips on first visit" toggle in Settings
+
+- "First visit" pulse indicator on `?` button
+- "Show tips on first visit" toggle in Settings
 
 ## Scope
 

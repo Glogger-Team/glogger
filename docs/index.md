@@ -77,6 +77,7 @@ Per-screen documentation organized by view.
   - [widget-statehelm-summary.md](features/screens/dashboard/widget-statehelm-summary.md) — Statehelm Gifting widget: weekly gift progress.
   - [widget-watchword-alerts.md](features/screens/dashboard/widget-watchword-alerts.md) — Watchword Alerts widget: recent match feed.
   - [widget-death-tracker.md](features/screens/dashboard/widget-death-tracker.md) — Death Tracker widget: recent deaths, rez tracking, top rezzers.
+  - [widget-item-trends.md](features/screens/dashboard/widget-item-trends.md) — Item Trends widget: pinned item quantity history, latest counts, 30-day chart.
   - [widget-words-of-power.md](features/screens/dashboard/widget-words-of-power.md) — Words of Power widget: auto-captured crafted words with age counters and click-to-copy.
   - [widget-trip-planner.md](features/screens/dashboard/widget-trip-planner.md) — Trip Planner widget: zone-to-zone route planner with teleport-aware solver.
   - [widget-turn-in-planner.md](features/screens/dashboard/widget-turn-in-planner.md) — Turn-in Planner widget: batched turn-in routes for quests and work orders with ready and production modes.
@@ -115,11 +116,12 @@ Per-screen documentation organized by view.
 
 ### Economics
 
-- [economics.md](features/screens/economics.md) — Economics screen: architecture, component hierarchy, market/farming/surveying.
+- [economics.md](features/screens/economics.md) — Economics screen: architecture, component hierarchy, market/farming/surveying/item trends.
   - [economics-market.md](features/screens/economics/economics-market.md) — Market Prices tab: player-maintained price database.
   - [economics-farming.md](features/screens/economics/economics-farming.md) — Farming tab: frozen historic-only reader (Activity, Database, Wealth).
   - [economics-surveying.md](features/screens/economics/economics-surveying.md) — Surveying tab (Session / Session History / Analytics): survey tracker on the provenance pipeline, schema, commands, A3 stitching.
   - [economics-stall-tracker.md](features/screens/economics/economics-stall-tracker.md) — Stall Tracker: shop log parsing, sales/revenue/inventory analytics from PlayerShopLog books.
+  - [economics-item-trends.md](features/screens/economics/economics-item-trends.md) — Item Trends tab: item quantity history, searchable picker, date-range chart, report backfill.
 
 ### Chat Logs
 

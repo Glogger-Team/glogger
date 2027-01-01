@@ -452,6 +452,8 @@ const SCOPED_TABLES: &[&str] = &[
     "harvest_almanac",
     "hoplology_studies",
     "item_transactions",
+    "item_quantity_history",
+    "item_quantity_history_snapshots",
     "milking_timers",
     "player_messages",
     "player_milking_log",
@@ -1305,12 +1307,16 @@ where
 /// in the Reports folder and import it if not already in the database.
 /// When `server_name` is provided, only reports for that server are considered.
 #[tauri::command]
-pub fn import_latest_inventory_for_character(
+pub fn import_latest_inventory_for_character<R: tauri::Runtime>(
     db: State<'_, DbPool>,
     settings_manager: State<'_, Arc<SettingsManager>>,
+    app: AppHandle<R>,
     character_name: String,
     server_name: Option<String>,
-) -> Result<Option<crate::db::inventory_commands::InventoryImportResult>, String> {
+) -> Result<Option<crate::db::inventory_commands::InventoryImportResult>, String>
+where
+    AppHandle<R>: Emitter<R>,
+{
     let character_name = character_name.trim().to_string();
     let server_name = server_name.map(|s| s.trim().to_string());
     let settings = settings_manager.get();
@@ -1384,8 +1390,15 @@ pub fn import_latest_inventory_for_character(
     };
 
     let file_path_str = file_path.to_string_lossy().to_string();
-    let result =
-        crate::db::inventory_commands::import_inventory_report_internal(&db, &file_path_str)?;
+    let (result, history_written) =
+        crate::db::inventory_commands::import_inventory_report_internal_with_history(
+            &db,
+            &file_path_str,
+        )?;
+    if history_written {
+        app.emit("game-state-updated", vec!["item_quantity_history"])
+            .ok();
+    }
 
     if result.was_duplicate {
         return Ok(None);
@@ -1405,11 +1418,15 @@ pub fn import_latest_inventory_for_character(
 /// so the cross-character storage search has data for all of them. Skips
 /// duplicates. Returns the count of new imports.
 #[tauri::command]
-pub fn import_all_inventory_for_server(
+pub fn import_all_inventory_for_server<R: tauri::Runtime>(
     db: State<'_, DbPool>,
     settings_manager: State<'_, Arc<SettingsManager>>,
+    app: AppHandle<R>,
     server_name: String,
-) -> Result<u32, String> {
+) -> Result<u32, String>
+where
+    AppHandle<R>: Emitter<R>,
+{
     let server_name = server_name.trim();
     let settings = settings_manager.get();
     let game_data_path = &settings.game_data_path;
@@ -1473,18 +1490,24 @@ pub fn import_all_inventory_for_server(
     }
 
     let mut imported = 0u32;
+    let mut history_touched = false;
     for (character, (_, file_path)) in &best_per_character {
         let file_path_str = file_path.to_string_lossy().to_string();
-        match crate::db::inventory_commands::import_inventory_report_internal(&db, &file_path_str) {
-            Ok(result) if !result.was_duplicate => {
-                startup_log!(
-                    "Imported account inventory report: {} on {}",
-                    character,
-                    server_name
-                );
-                imported += 1;
+        match crate::db::inventory_commands::import_inventory_report_internal_with_history(
+            &db,
+            &file_path_str,
+        ) {
+            Ok((result, history_written)) => {
+                history_touched |= history_written;
+                if !result.was_duplicate {
+                    startup_log!(
+                        "Imported account inventory report: {} on {}",
+                        character,
+                        server_name
+                    );
+                    imported += 1;
+                }
             }
-            Ok(_) => {} // duplicate, skip
             Err(e) => {
                 startup_log!(
                     "Failed to import inventory for {} on {}: {e}",
@@ -1501,6 +1524,10 @@ pub fn import_all_inventory_for_server(
             imported,
             server_name
         );
+    }
+    if history_touched {
+        app.emit("game-state-updated", vec!["item_quantity_history"])
+            .ok();
     }
 
     Ok(imported)
@@ -1595,6 +1622,7 @@ mod tests {
         let latest = import_latest_inventory_for_character(
             app.state::<DbPool>(),
             app.state::<Arc<SettingsManager>>(),
+            app.handle().clone(),
             " TrimChar ".to_string(),
             Some("Dreva".to_string()),
         )
@@ -1606,6 +1634,7 @@ mod tests {
         let imported = import_all_inventory_for_server(
             app.state::<DbPool>(),
             app.state::<Arc<SettingsManager>>(),
+            app.handle().clone(),
             "Dreva".to_string(),
         )
         .expect("bulk inventory import");
@@ -1771,6 +1800,16 @@ mod tests {
         .unwrap();
         conn.execute(
             "INSERT INTO recipe_items_hidden (character_name,server_name,item_id) VALUES (?1,?2,42)",
+            rusqlite::params![who, SERVER],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO item_quantity_history (timestamp,character_name,server_name,item_name,item_type_id,inventory_count,storage_count,total_count,snapshot_type) VALUES ('2026-01-01',?1,?2,'Sword',1,1,0,1,'import')",
+            rusqlite::params![who, SERVER],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO item_quantity_history_snapshots (timestamp,character_name,server_name,snapshot_type) VALUES ('2026-01-01',?1,?2,'import')",
             rusqlite::params![who, SERVER],
         )
         .unwrap();
@@ -1954,6 +1993,8 @@ mod tests {
         "harvest_almanac",
         "hoplology_studies",
         "item_transactions",
+        "item_quantity_history",
+        "item_quantity_history_snapshots",
         "milking_timers",
         "open_multihit_nodes",
         "player_messages",

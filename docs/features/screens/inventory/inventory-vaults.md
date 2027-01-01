@@ -140,7 +140,7 @@ There are no live storage events: `StorageDeposit`, `StorageWithdrawal`, and `Ch
 
 | Writer | DB Operation | Notes |
 |--------|-------------|-------|
-| Character report import (`seed_game_state_from_snapshot`, `import_inventory_report_internal`) | DELETE all for (character, server) + INSERT per vault item | Full-slice replace; `source = 'snapshot'`, synthetic negative `instance_id`s |
+| Character report import (`seed_game_state_from_snapshot`, `import_inventory_report_internal_with_history`) | DELETE all for (character, server) + INSERT per vault item | Full-slice replace; `source = 'snapshot'`, synthetic negative `instance_id`s |
 | Live login / session adopt | *(no-op for storage)* | Storage persists across sessions |
 
 ## Data Sources

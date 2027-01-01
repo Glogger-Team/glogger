@@ -2,7 +2,7 @@ use super::DbPool;
 use serde::{Deserialize, Serialize};
 /// Tauri commands for inventory report import and querying
 use std::collections::HashMap;
-use tauri::State;
+use tauri::{AppHandle, Emitter, Runtime, State};
 
 // ── JSON Deserialization Structs (match game's Storage export format: Export Storage as JSON in Settings → VIP) ───────────
 
@@ -160,18 +160,38 @@ pub struct CrossCharacterItem {
 // ── Commands ─────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn import_inventory_report(
+pub fn import_inventory_report<R: Runtime>(
     db: State<'_, DbPool>,
+    app: AppHandle<R>,
     file_path: String,
-) -> Result<InventoryImportResult, String> {
-    import_inventory_report_internal(&db, &file_path)
+) -> Result<InventoryImportResult, String>
+where
+    AppHandle<R>: Emitter<R>,
+{
+    let (result, history_written) = import_inventory_report_internal_with_history(&db, &file_path)?;
+    if history_written {
+        app.emit("game-state-updated", vec!["item_quantity_history"])
+            .ok();
+    }
+    Ok(result)
 }
 
-/// Internal import logic, callable without Tauri State wrapper
+/// Internal import logic, callable without Tauri State wrapper (test helper).
+#[cfg(test)]
 pub fn import_inventory_report_internal(
     db: &DbPool,
     file_path: &str,
 ) -> Result<InventoryImportResult, String> {
+    import_inventory_report_internal_with_history(db, file_path).map(|(result, _)| result)
+}
+
+/// Internal import logic plus whether this call wrote/repaired item history
+/// (fresh imports and duplicate repairs emit invalidation; complete duplicate
+/// polls do neither).
+pub(crate) fn import_inventory_report_internal_with_history(
+    db: &DbPool,
+    file_path: &str,
+) -> Result<(InventoryImportResult, bool), String> {
     // 1. Read file
     let raw_json =
         std::fs::read_to_string(file_path).map_err(|e| format!("Failed to read file: {e}"))?;
@@ -209,7 +229,7 @@ pub fn import_inventory_report_internal(
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| format!("Failed to begin transaction: {e}"))?;
 
-    let result = (|| -> Result<InventoryImportResult, String> {
+    let result = (|| -> Result<(InventoryImportResult, bool), String> {
         // 5. Insert snapshot (skip duplicates)
         // Identity keys store trimmed (TODO 55): report values are
         // game-generated but the unique key and every resolver compare
@@ -371,13 +391,40 @@ pub fn import_inventory_report_internal(
             )
             .map_err(|e| format!("Failed to backfill storage rarity: {e}"))?;
 
-            return Ok(InventoryImportResult {
-                character_name: report.character.clone(),
-                server_name: report.server_name.clone(),
-                snapshot_timestamp: report.timestamp.clone(),
-                items_imported,
-                was_duplicate: true,
-            });
+            let history_written =
+                if crate::db::item_quantity_history_commands::item_history_snapshot_exists(
+                    &conn,
+                    character_name,
+                    server_name,
+                    &report.timestamp,
+                )
+                .map_err(|e| format!("Failed to check item quantity history: {e}"))?
+                {
+                    // Complete history already recorded (the 10s report poll
+                    // re-imports the same snapshot): skip the full repair scan.
+                    false
+                } else {
+                    crate::db::item_quantity_history_commands::record_item_history_from_snapshot(
+                        &conn,
+                        character_name,
+                        server_name,
+                        &report.timestamp,
+                        snapshot_id,
+                    )
+                    .map_err(|e| format!("Failed to record item quantity history: {e}"))?;
+                    true
+                };
+
+            return Ok((
+                InventoryImportResult {
+                    character_name: report.character.clone(),
+                    server_name: report.server_name.clone(),
+                    snapshot_timestamp: report.timestamp.clone(),
+                    items_imported,
+                    was_duplicate: true,
+                },
+                history_written,
+            ));
         }
 
         let snapshot_id = inserted_snapshot_id;
@@ -435,6 +482,29 @@ pub fn import_inventory_report_internal(
                 ])
                 .map_err(|e| format!("Failed to insert item {}: {e}", item.name))?;
         }
+
+        // 7b. Record absolute item quantity history for this report snapshot
+        let raw_history_items: Vec<(String, Option<i64>, i64, bool)> = report
+            .items
+            .iter()
+            .map(|item| {
+                (
+                    item.name.clone(),
+                    Some(item.type_id),
+                    item.stack_size,
+                    item.is_in_inventory.unwrap_or(false),
+                )
+            })
+            .collect();
+        crate::db::item_quantity_history_commands::record_item_report_items(
+            &conn,
+            character_name,
+            server_name,
+            &report.timestamp,
+            &raw_history_items,
+            crate::db::item_quantity_history_commands::SNAPSHOT_IMPORT,
+        )
+        .map_err(|e| format!("Failed to record item quantity history: {e}"))?;
 
         // 8. Seed game_state_storage from this snapshot
         conn.execute(
@@ -551,21 +621,24 @@ pub fn import_inventory_report_internal(
                 .map_err(|e| format!("Failed to insert inventory item: {e}"))?;
         }
 
-        Ok(InventoryImportResult {
-            character_name: report.character.clone(),
-            server_name: report.server_name.clone(),
-            snapshot_timestamp: report.timestamp.clone(),
-            items_imported,
-            was_duplicate: false,
-        })
+        Ok((
+            InventoryImportResult {
+                character_name: report.character.clone(),
+                server_name: report.server_name.clone(),
+                snapshot_timestamp: report.timestamp.clone(),
+                items_imported,
+                was_duplicate: false,
+            },
+            true,
+        ))
     })();
 
     // 8. Commit (a dropped `Transaction` rolls back on any earlier `?`)
-    let value = result?;
+    let (value, history_written) = result?;
     conn.commit()
         .map_err(|e| format!("Failed to commit transaction: {e}"))?;
 
-    Ok(value)
+    Ok((value, history_written))
 }
 
 #[tauri::command]
@@ -911,6 +984,93 @@ mod tests {
 
     const FIXTURE: &str =
         "../test_data/inventory/completeState/TestPlayer_Dreva_items_2026-04-14-15-57-59Z.json";
+
+    #[test]
+    fn import_records_item_quantity_history_and_reimport_is_idempotent() {
+        let db = pool();
+        let (first, first_history) =
+            import_inventory_report_internal_with_history(&db, FIXTURE).expect("import fixture");
+        assert!(!first.was_duplicate);
+        assert!(first_history, "fresh import writes item history");
+        {
+            let conn = db.get().expect("read conn");
+            let (names, snapshot_total, inventory_total, storage_total): (i64, i64, i64, i64) =
+                conn.query_row(
+                    "SELECT COUNT(DISTINCT item_name), SUM(stack_size),
+                            SUM(CASE WHEN is_in_inventory != 0 THEN stack_size ELSE 0 END),
+                            SUM(CASE WHEN is_in_inventory = 0 THEN stack_size ELSE 0 END)
+                     FROM character_snapshot_items",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .expect("snapshot aggregates");
+            let (hist_rows, hist_total, hist_inventory, hist_storage): (i64, i64, i64, i64) = conn
+                .query_row(
+                    "SELECT COUNT(*), SUM(total_count), SUM(inventory_count), SUM(storage_count)
+                     FROM item_quantity_history
+                     WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'
+                       AND snapshot_type = 'import'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .expect("item history aggregates");
+            assert_eq!(hist_rows, names);
+            assert_eq!(hist_total, snapshot_total);
+            assert_eq!(hist_inventory, inventory_total);
+            assert_eq!(hist_storage, storage_total);
+        }
+        let (duplicate, duplicate_history) =
+            import_inventory_report_internal_with_history(&db, FIXTURE).expect("duplicate import");
+        assert!(duplicate.was_duplicate);
+        assert!(
+            !duplicate_history,
+            "complete duplicate poll does not rewrite/emit history"
+        );
+        {
+            let conn = db.get().expect("read conn");
+            let rows_after: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM item_quantity_history
+                     WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("history count after duplicate");
+            let names: i64 = conn
+                .query_row(
+                    "SELECT COUNT(DISTINCT item_name) FROM character_snapshot_items",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("distinct names");
+            assert_eq!(rows_after, names, "re-import is idempotent");
+        }
+        // Remove the marker and history rows to simulate a partial pre-history
+        // snapshot: duplicate import must repair and report history_written.
+        {
+            let conn = db.get_write().expect("write conn");
+            conn.execute_batch(
+                "DELETE FROM item_quantity_history_snapshots;
+                 DELETE FROM item_quantity_history;",
+            )
+            .expect("clear history");
+        }
+        let (repaired, repaired_history) =
+            import_inventory_report_internal_with_history(&db, FIXTURE)
+                .expect("repair duplicate import");
+        assert!(repaired.was_duplicate);
+        assert!(repaired_history, "missing marker triggers history repair");
+        let conn = db.get().expect("read conn");
+        let repaired_rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM item_quantity_history
+                 WHERE character_name = 'TestPlayer' AND server_name = 'Dreva'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("history count after repair");
+        assert!(repaired_rows > 0);
+    }
 
     #[test]
     fn import_persists_dropped_storage_fields_from_fixture() {

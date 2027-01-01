@@ -18,13 +18,15 @@ table therefore leaves existing rows NULL **unless** one of these runs:
   the version with rows left unprocessed); or
 - (b) the duplicate-import path refreshes the columns from the file
   (same COALESCE fill-only shape inside the `changes == 0` branch of
-  `import_inventory_report_internal`).
+  `import_inventory_report_internal_with_history`).
 
 Do both when the data matters: (a) covers users who never re-import, (b)
 covers users who do. Fill-only (`COALESCE`) so a stale export never clobbers
-newer values. Regression tests: `duplicate_import_backfills_v81_detail_columns`
-+ `duplicate_import_backfill_never_clobbers_newer_values` +
-`v81_backfills_detail_columns_from_stored_raw_json`.
+newer values. Regression tests:
+
+- `duplicate_import_backfills_v81_detail_columns`
+- `duplicate_import_backfill_never_clobbers_newer_values`
+- `v81_backfills_detail_columns_from_stored_raw_json`
 
 ## 2. Cross-server / post-import caches must key + invalidate
 
@@ -59,4 +61,4 @@ bumped with every new migration (80 → 81). New-migration tests must build the
 PRE-migration schema by hand (CREATE TABLE without the new columns), never call
 `run_migrations` first and re-run the migration fn — the ALTERs are not
 idempotent and `duplicate column name` fails the test. One hand-built snapshot
-+ item row with keys in `raw_json` is enough to prove the backfill.
+plus item row with keys in `raw_json` is enough to prove the backfill.

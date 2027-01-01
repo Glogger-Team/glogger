@@ -170,6 +170,9 @@ const CHAT_BATCH_RETRY_CAP: u32 = 3;
 /// offset) resets the count.
 const PLAYER_BATCH_RETRY_CAP: u32 = 3;
 
+/// Cadence for periodic `item_quantity_history` snapshots while live (plan
+/// `docs/plans/owned-quantity-tracking.md` Phases 4–5).
+const ITEM_SNAPSHOT_INTERVAL: Duration = Duration::from_secs(30 * 60);
 /// Cadence for live periodic `currency_quantity_history` snapshots (plan
 /// `docs/plans/owned-quantity-tracking.md` Phase 2: "e.g. every 30 minutes
 /// while active").
@@ -306,6 +309,8 @@ pub struct DataIngestCoordinator<R: Runtime = Wry> {
     /// old file's offsets is dropped (P2). The watcher's own flag is
     /// still owned by the save path — this only selects the key epoch.
     player_reset_seen: bool,
+    /// Last successful periodic `item_quantity_history` snapshot run.
+    last_item_snapshot_at: Option<std::time::Instant>,
     /// Last time a periodic `currency_quantity_history` snapshot ran (or the
     /// live-mode transition seeded it). Session boundaries write separately.
     last_currency_snapshot_at: Option<std::time::Instant>,
@@ -359,6 +364,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             player_batch_retries: 0,
             player_retry_batch_start: None,
             player_reset_seen: false,
+            last_item_snapshot_at: None,
             last_currency_snapshot_at: None,
         })
     }
@@ -434,11 +440,67 @@ impl<R: Runtime> DataIngestCoordinator<R> {
     }
 
     /// Whether at least one log watcher is actively tailing. Periodic and
-    /// stop-time currency snapshots are gated on this so a stopped/background
-    /// polling loop does not keep writing history rows.
+    /// stop-time snapshots are gated on this so a stopped/background polling
+    /// loop does not keep writing history rows.
     fn has_active_tail_watcher(&self) -> bool {
         self.player_watcher.as_ref().is_some_and(|w| w.is_active())
             || self.chat_watcher.as_ref().is_some_and(|w| w.is_active())
+    }
+
+    /// Record a periodic `game_state_inventory` + `game_state_storage` item
+    /// quantity snapshot every 30 minutes while live and tailing. Returns
+    /// whether rows were inserted. Errors leave `last_item_snapshot_at`
+    /// unchanged so the next poll retries.
+    fn maybe_record_periodic_item_snapshot(&mut self, now: std::time::Instant) -> bool {
+        if !self.game_state.is_live() || !self.has_active_tail_watcher() {
+            return false;
+        }
+        if let Some(last) = self.last_item_snapshot_at
+            && now.saturating_duration_since(last) < ITEM_SNAPSHOT_INTERVAL
+        {
+            return false;
+        }
+        let Some((character, server)) = self.active_character_server() else {
+            return false;
+        };
+        let timestamp = jiff::Timestamp::now()
+            .strftime("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        match self.db_pool.get_write() {
+            Ok(conn) => match crate::db::item_quantity_history_commands::snapshot_current_item_quantities_atomic(
+                &conn,
+                &character,
+                &server,
+                &timestamp,
+                crate::db::item_quantity_history_commands::SNAPSHOT_PERIODIC,
+            ) {
+                Ok(inserted) => {
+                    self.last_item_snapshot_at = Some(now);
+                    if inserted > 0 {
+                        startup_log!(
+                            "Item quantity periodic snapshot: {} row(s) for {} on {}",
+                            inserted,
+                            character,
+                            server
+                        );
+                        self.app_handle
+                            .emit("game-state-updated", vec!["item_quantity_history"])
+                            .ok();
+                    }
+                    inserted > 0
+                }
+                Err(e) => {
+                    eprintln!("[coordinator] item quantity periodic snapshot failed: {e}");
+                    false
+                }
+            },
+            Err(e) => {
+                eprintln!(
+                    "[coordinator] item quantity periodic snapshot skipped, pool checkout failed: {e}"
+                );
+                false
+            }
+        }
     }
 
     /// Record a periodic `game_state_currencies` snapshot when the live poll
@@ -1131,9 +1193,13 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             {
                 self.record_session_boundary_snapshot(&character, &server, &timestamp);
             }
-            self.last_currency_snapshot_at = Some(std::time::Instant::now());
+            let now = std::time::Instant::now();
+            self.last_item_snapshot_at = Some(now);
+            self.last_currency_snapshot_at = Some(now);
         }
-        self.maybe_record_periodic_currency_snapshot(std::time::Instant::now());
+        let now = std::time::Instant::now();
+        self.maybe_record_periodic_item_snapshot(now);
+        self.maybe_record_periodic_currency_snapshot(now);
 
         // Drain raw lines from watchers into the debug capture temp file
         if self.debug_capture.is_active() {
@@ -2186,16 +2252,22 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                 }
             }
             Some(ReportKind::Items) => {
-                match crate::db::inventory_commands::import_inventory_report_internal(
+                match crate::db::inventory_commands::import_inventory_report_internal_with_history(
                     &self.db_pool,
                     file_path,
                 ) {
-                    Ok(r) if !r.was_duplicate => {
-                        self.app_handle
-                            .emit("game-state-updated", vec!["storage", "inventory"])
-                            .ok();
+                    Ok((r, history_written)) => {
+                        let domains: Vec<&str> = if !r.was_duplicate {
+                            vec!["storage", "inventory", "item_quantity_history"]
+                        } else if history_written {
+                            vec!["item_quantity_history"]
+                        } else {
+                            Vec::new()
+                        };
+                        if !domains.is_empty() {
+                            self.app_handle.emit("game-state-updated", domains).ok();
+                        }
                     }
-                    Ok(_) => {}
                     Err(e) => eprintln!(
                         "[coordinator] ReportSaved auto-import failed for {file_path}: {e}"
                     ),
@@ -4290,6 +4362,69 @@ mod retryable_switch_tests {
         assert_eq!(name, "dedupe-sentinel", "duplicate import must not emit");
     }
 
+    #[test]
+    fn import_report_saved_emits_item_history_for_duplicate_items_report() {
+        let dir = tmpdir("report-saved-items");
+        let app = tauri::test::mock_app();
+        let handle = app.handle();
+        let (tx, rx) = std::sync::mpsc::channel::<(String, Vec<String>)>();
+        handle.listen("game-state-updated", move |event| {
+            let payload: Vec<String> = serde_json::from_str(event.payload()).unwrap();
+            tx.send(("game-state-updated".to_string(), payload)).ok();
+        });
+        let pool = pool();
+        let coord = coordinator(pool.clone(), &dir, &app);
+        std::fs::create_dir_all(dir.join("Reports")).expect("reports dir");
+        let report = dir
+            .join("Reports")
+            .join("TestPlayer_Dreva_items_2026-04-14-15-57-59Z.json");
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../test_data/inventory/completeState/TestPlayer_Dreva_items_2026-04-14-15-57-59Z.json"
+            ),
+            &report,
+        )
+        .expect("fixture copy");
+        let path = report.to_str().expect("utf8 path");
+        coord.import_report_saved(path);
+        let (_, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("fresh items import emits");
+        assert_eq!(
+            domains,
+            vec!["storage", "inventory", "item_quantity_history"]
+        );
+        // Complete duplicate: no repair, no invalidation.
+        coord.import_report_saved(path);
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "complete duplicate poll must stay quiet"
+        );
+        // Simulate a missing marker/history row: duplicate repairs and emits.
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute_batch(
+                "DELETE FROM item_quantity_history_snapshots;
+                 DELETE FROM item_quantity_history;",
+            )
+            .expect("clear history");
+        }
+        coord.import_report_saved(path);
+        let (_, domains) = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("duplicate items import emits history repair invalidation");
+        assert_eq!(domains, vec!["item_quantity_history"]);
+        // Once repaired, the next duplicate poll is quiet again.
+        coord.import_report_saved(path);
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "repaired duplicate poll must stay quiet"
+        );
+    }
+
     /// End-to-end through the production chat drain: catch-up never emits
     /// `damage-on-player`; each live hit emits exactly one payload with the
     /// exact event name and serialized `ChatCombatEvent::DamageOnPlayer`
@@ -5239,6 +5374,80 @@ mod retryable_player_drain_tests {
         );
     }
 
+    #[test]
+    fn periodic_item_snapshot_records_every_30_minutes_while_live() {
+        let dir = tmpdir("item-periodic");
+        let log = write_chat_log(&dir, "Chat.log", &[]);
+        let pool = pool();
+        let app = tauri::test::mock_app();
+        let mut coord = coordinator(pool.clone(), &dir, &app);
+        attach_chat(&mut coord, log);
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute(
+                "INSERT INTO game_state_inventory
+                    (character_name, server_name, instance_id, item_name, item_type_id, stack_size, last_confirmed_at, source)
+                 VALUES ('Switcher','Dreva',-1,'Sword',9,2,'2026-10-26','snapshot')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO game_state_storage
+                    (character_name, server_name, vault_key, instance_id, item_name, item_type_id, stack_size, last_confirmed_at, source)
+                 VALUES ('Switcher','Dreva','NPC_A',-1,'Sword',9,3,'2026-10-26','snapshot')",
+                [],
+            )
+            .unwrap();
+        }
+        coord.game_state.set_active_character_name("Switcher");
+        coord.game_state.set_active_server_name("Dreva");
+        coord.game_state.set_live_mode();
+        let t0 = std::time::Instant::now();
+        coord.last_item_snapshot_at = Some(t0);
+        let count_periodic = || -> i64 {
+            pool.get()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM item_quantity_history WHERE snapshot_type = 'periodic'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        assert!(
+            !coord.maybe_record_periodic_item_snapshot(t0 + Duration::from_secs(29 * 60)),
+            "not due before 30 minutes"
+        );
+        assert_eq!(count_periodic(), 0);
+        assert!(
+            coord.maybe_record_periodic_item_snapshot(t0 + Duration::from_secs(30 * 60)),
+            "due at 30 minutes"
+        );
+        {
+            let conn = pool.get().expect("read conn");
+            let (inv, stor, total): (i64, i64, i64) = conn
+                .query_row(
+                    "SELECT inventory_count, storage_count, total_count
+                     FROM item_quantity_history
+                     WHERE snapshot_type = 'periodic' AND item_name = 'Sword'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .expect("periodic item history row");
+            assert_eq!((inv, stor, total), (2, 3, 5));
+        }
+        assert!(
+            !coord.maybe_record_periodic_item_snapshot(t0 + Duration::from_secs(31 * 60)),
+            "cadence resets after a snapshot"
+        );
+        assert_eq!(count_periodic(), 1);
+        coord.chat_watcher = None;
+        assert!(
+            !coord.maybe_record_periodic_item_snapshot(t0 + Duration::from_secs(120 * 60)),
+            "no periodic snapshot without an active watcher"
+        );
+        assert_eq!(count_periodic(), 1);
+    }
     #[test]
     fn periodic_currency_snapshot_records_every_30_minutes_while_live() {
         let dir = tmpdir("currency-periodic");
