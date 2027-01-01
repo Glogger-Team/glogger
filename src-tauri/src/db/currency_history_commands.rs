@@ -40,18 +40,22 @@ fn require_non_empty(field: &str, value: &str) -> Result<(), String> {
 //   1. Timestamps are unique and normalized to space-format naive UTC.
 //   2. Every row stores an absolute `amount`.
 //   3. `delta(row_i) = row_i.amount - row_{i-1}.amount` (0 for the first row).
-//   4. Derived rows (`derived = 1`) are `chat_event` rows and anchored-GOLD
-//      `periodic`/`session_boundary` overlay rows: their amount is computed from
-//      preceding state, so an earlier point change shifts them. Shifts stop at
-//      the next absolute observation (`derived = 0`).
-//   5. Absolute observations (`derived = 0`: `snapshot_import`, `manual`,
-//      non-GOLD `periodic`/`session_boundary`, unanchored GOLD snapshots) keep
-//      authoritative amounts and act as barriers. `snapshot_import` is
+//   4. Derived rows (`derived = 1`) are `chat_event` rows, anchored-GOLD
+//      `periodic`/`session_boundary` overlay rows, and any `periodic`/
+//      `session_boundary` row bounded from an existing history point (non-GOLD
+//      or unanchored GOLD): their amount is computed from preceding state, so
+//      an earlier point change shifts them. Shifts stop at the next absolute
+//      observation (`derived = 0`).
+//   5. Absolute observations (`derived = 0`: `snapshot_import`, `manual`, and
+//      periodic/session rows recording a fresh confirmed game-state balance)
+//      keep authoritative amounts and act as barriers. `snapshot_import` is
 //      authoritative and replaces a same-timestamp row (an identical replay is
 //      a no-op); other observations fill vacant timestamps only.
 //   6. An out-of-order chat event does not overwrite any existing non-chat row
-//      at its timestamp (skip). A latest-row same-second chat event is the
-//      explicit unanchored/non-out-of-order override handled below.
+//      at its timestamp (skip). A latest-row same-second chat event may
+//      supersede only a derived row or an unanchored (`anchor.is_none()`)
+//      absolute row, never a `manual` row; the target preserves the overridden
+//      row's `derived` flag (an absolute row stays an absolute barrier).
 //   7. Provisional pre-anchor chat rows: `chat_event` rows before the first
 //      absolute observation are fallbacks from zero (no baseline existed).
 //      The first `snapshot_import` arriving with no absolute observation before
@@ -305,13 +309,19 @@ fn reduce_series_window(
                 if out_of_order && existing.source != SOURCE_CHAT_EVENT {
                     return Ok(unchanged_window(window));
                 }
+                if existing.source == "manual" {
+                    return Ok(unchanged_window(window));
+                }
+                if !existing.derived && anchor.is_some() {
+                    return Ok(unchanged_window(window));
+                }
                 let shift = *delta;
                 let mut target = SeriesRow {
                     timestamp: timestamp.to_string(),
                     amount: existing.amount + delta,
                     delta: 0,
                     source: SOURCE_CHAT_EVENT.to_string(),
-                    derived: true,
+                    derived: existing.derived,
                 };
                 let after = shift_and_recompute_deltas(
                     window.prev.as_ref(),
@@ -2653,6 +2663,96 @@ mod tests {
                 ("2026-10-26 12:05:30", 25, 20),
                 ("2026-10-26 12:06:00", 28, 3),
             ]
+        );
+    }
+
+    #[test]
+    fn same_second_chat_override_of_unanchored_snapshot_keeps_absolute_barrier() {
+        let conn = setup();
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 12:00:00",
+            &[("GOLD".to_string(), 1000)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        assert!(
+            record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:00:00", "GOLD", 50)
+                .unwrap()
+        );
+        record_currency_snapshot_slice(
+            &conn,
+            "Zen",
+            "Dreva",
+            "2026-10-26 11:00:00",
+            &[("GOLD".to_string(), 900)],
+            SOURCE_SNAPSHOT_IMPORT,
+        )
+        .unwrap();
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 11:00:00",
+            "2026-10-26 12:00:00",
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("2026-10-26 11:00:00", 900, 0, SOURCE_SNAPSHOT_IMPORT),
+                ("2026-10-26 12:00:00", 1050, 150, SOURCE_CHAT_EVENT),
+            ]
+        );
+    }
+
+    #[test]
+    fn same_second_chat_does_not_overwrite_manual_observation() {
+        let conn = setup();
+        conn.execute(
+            "INSERT INTO currency_estimate
+                (character_name, server_name, currency_name, anchor_amount, anchor_at, delta_since)
+             VALUES ('Zen','Dreva','GOLD',1000,'2026-10-26 12:00:00',0)",
+            [],
+        )
+        .unwrap();
+        assert!(
+            apply_series_write(
+                &conn,
+                "Zen",
+                "Dreva",
+                "GOLD",
+                &SeriesWrite::Observation {
+                    timestamp: "2026-10-26 12:10:00".to_string(),
+                    amount: 1500,
+                    source: "manual",
+                },
+            )
+            .unwrap()
+        );
+        assert!(
+            !record_chat_currency_delta(&conn, "Zen", "Dreva", "2026-10-26 12:10:00", "GOLD", 50)
+                .unwrap()
+        );
+        let rows = get_currency_quantity_history_for(
+            &conn,
+            "Zen",
+            "Dreva",
+            "GOLD",
+            "2026-10-26 12:00:00",
+            "2026-10-26 12:10:00",
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|p| (p.timestamp.as_str(), p.amount, p.delta, p.source.as_str()))
+                .collect::<Vec<_>>(),
+            vec![("2026-10-26 12:10:00", 1500, 0, "manual")]
         );
     }
 
