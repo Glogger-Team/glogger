@@ -9008,6 +9008,106 @@ mod tests {
     }
 
     #[test]
+    fn migration_v114_preserves_user_timers_and_adds_partial_client_id_index() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+             );
+             INSERT INTO schema_migrations (version) VALUES (113);
+             CREATE TABLE user_timers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                character_name TEXT NOT NULL,
+                server_name TEXT NOT NULL,
+                label TEXT NOT NULL,
+                duration_seconds INTEGER NOT NULL,
+                started_at TEXT NOT NULL,
+                paused_at TEXT,
+                area_key TEXT,
+                source TEXT NOT NULL DEFAULT 'manual'
+             );
+             CREATE INDEX idx_user_timers_char_server
+                ON user_timers(character_name, server_name);
+             INSERT INTO user_timers
+                (character_name, server_name, label, duration_seconds,
+                 started_at, paused_at, area_key, source)
+             VALUES
+                ('Alice', 'Dreva', 'Old running', 60, '2026-12-30 10:00:00',
+                 NULL, NULL, 'manual'),
+                ('Alice', 'Dreva', 'Old paused', 120, '2026-12-30 10:05:00',
+                 '2026-12-30 10:06:00', 'zone', 'manual');",
+        )
+        .unwrap();
+        run_migrations(&c, None).unwrap();
+        assert_eq!(crate::db::get_schema_version(&c).unwrap(), 114);
+
+        let rows: Vec<(i64, String, Option<String>)> = {
+            let mut stmt = c
+                .prepare("SELECT id, label, client_id FROM user_timers ORDER BY id")
+                .unwrap();
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        assert_eq!(rows.len(), 2, "existing rows preserved");
+        assert_eq!(rows[0], (1, "Old running".to_string(), None));
+        assert_eq!(rows[1], (2, "Old paused".to_string(), None));
+
+        let index_sql: String = c
+            .query_row(
+                "SELECT sql FROM sqlite_master
+                 WHERE type = 'index' AND name = 'idx_user_timers_client_id'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let upper = index_sql.to_uppercase();
+        assert!(upper.contains("UNIQUE"), "{index_sql}");
+        assert!(upper.contains("WHERE CLIENT_ID IS NOT NULL"), "{index_sql}");
+
+        // NULL client_id rows may repeat (partial index); non-NULL duplicates
+        // within one character/server are rejected; other identities may reuse.
+        c.execute(
+            "INSERT INTO user_timers
+                (character_name, server_name, label, duration_seconds,
+                 started_at, source)
+             VALUES ('Alice', 'Dreva', 'Legacy null', 30,
+                     '2026-12-30 10:10:00', 'manual')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO user_timers
+                (character_name, server_name, label, duration_seconds,
+                 started_at, source, client_id)
+             VALUES ('Alice', 'Dreva', 'New A', 30,
+                     '2026-12-30 10:11:00', 'manual', 'cid-1')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO user_timers
+                (character_name, server_name, label, duration_seconds,
+                 started_at, source, client_id)
+             VALUES ('Alice', 'Dreva', 'New B', 30,
+                     '2026-12-30 10:12:00', 'manual', 'cid-1')",
+            [],
+        )
+        .unwrap_err();
+        c.execute(
+            "INSERT INTO user_timers
+                (character_name, server_name, label, duration_seconds,
+                 started_at, source, client_id)
+             VALUES ('Bob', 'Dreva', 'New C', 30,
+                     '2026-12-30 10:13:00', 'manual', 'cid-1')",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
     fn fresh_db_runs_all_migrations_to_head() {
         let c = Connection::open_in_memory().unwrap();
         run_migrations(&c, None).unwrap();
