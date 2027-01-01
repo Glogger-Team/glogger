@@ -2742,6 +2742,7 @@ mod tests {
             "glogger_dispatch_test_{}_{nanos}_{n}.db",
             std::process::id()
         ));
+        crate::db::test_db::write_file(&path).expect("write template db");
         let pool = crate::db::init_pool(path.clone(), Some(0)).expect("init pool");
         (TempDb { path }, pool)
     }
@@ -2977,6 +2978,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(delta2, 10);
+        drop(conn);
         // Re-scan inserts nothing new.
         for m in &msgs {
             let mut st = state(&mut arena, &mut dmg);
@@ -2984,6 +2986,7 @@ mod tests {
         }
         let mut st = state(&mut arena, &mut dmg);
         dispatch(&pool, &gd, Some(&id()), &poop, ts, &mut st);
+        let conn = pool.get_write().unwrap();
         let loot2: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM item_transactions WHERE source = 'chat_status'",

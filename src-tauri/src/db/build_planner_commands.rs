@@ -3399,8 +3399,7 @@ mod preset_validation_tests {
     #[test]
     fn cp_overage_comparison_rejects_budget_lowering() {
         let data = game_data_with_powers(&[]);
-        let conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        let conn = crate::db::test_db::connection();
         conn.execute(
             "INSERT INTO build_presets
                 (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
@@ -3458,8 +3457,7 @@ mod preset_validation_tests {
     #[test]
     fn negative_cp_tolerance_identifies_row_and_magnitude() {
         let data = game_data_with_powers(&[]);
-        let conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        let conn = crate::db::test_db::connection();
         conn.execute(
             "INSERT INTO build_presets
                 (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
@@ -3512,8 +3510,7 @@ mod preset_validation_tests {
     #[test]
     fn negative_cp_rows_do_not_credit_slot_budget() {
         let data = game_data_with_powers(&[("FireA", Some("Fire"))]);
-        let conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        let conn = crate::db::test_db::connection();
         conn.execute(
             "INSERT INTO build_presets
                 (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
@@ -3562,8 +3559,7 @@ mod preset_validation_tests {
     #[test]
     fn ability_range_tolerance_identifies_ability_row() {
         let data = game_data_with_powers(&[]);
-        let conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        let conn = crate::db::test_db::connection();
         conn.execute(
             "INSERT INTO build_presets
                 (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
@@ -3609,8 +3605,7 @@ mod preset_validation_tests {
     #[test]
     fn legacy_tolerance_consumes_one_previous_reject_per_occurrence() {
         let data = game_data_with_powers(&[]);
-        let conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        let conn = crate::db::test_db::connection();
         conn.execute(
             "INSERT INTO build_presets
                 (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
@@ -3853,8 +3848,7 @@ mod preset_validation_tests {
     #[test]
     fn save_tolerates_preexisting_violation_repairs_but_rejects_new_ones() {
         let data = game_data_with_powers(&[("FireA", Some("Fire"))]);
-        let conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        let conn = crate::db::test_db::connection();
         conn.execute(
             "INSERT INTO build_presets
                 (id, character_id, name, skill_primary, skill_secondary, target_level, target_rarity, notes)
@@ -3944,8 +3938,7 @@ mod preset_validation_tests {
         let err = finish_validation(issues, &[]).unwrap_err();
         assert!(err.contains("duplicate mod 'FireA'"));
 
-        let conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn, None).unwrap();
+        let conn = crate::db::test_db::connection();
         conn.execute(
             "INSERT INTO build_presets (id, character_id, name, target_level, target_rarity)
              VALUES (1, 'Alice@Dreva', 'Build', 90, 'Epic')",
@@ -4320,9 +4313,7 @@ mod remembered_gear_tests {
     use super::*;
 
     fn setup() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn, None).unwrap();
-        conn
+        crate::db::test_db::connection()
     }
 
     fn candidate(id: i64) -> EquippedCandidate {
@@ -6211,9 +6202,7 @@ mod aggregate_save_tests {
     use super::*;
 
     fn setup() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn, None).unwrap();
-        conn
+        crate::db::test_db::connection()
     }
 
     fn seed_preset(conn: &Connection, id: i64, character: &str) {
@@ -7088,9 +7077,7 @@ mod full_preset_tests {
     use super::*;
 
     fn setup() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn, None).unwrap();
-        conn
+        crate::db::test_db::connection()
     }
 
     #[test]
@@ -7252,6 +7239,7 @@ mod read_wrapper_tests {
     /// revision through a separate writer connection, so a wrapper that reads
     /// the header and children outside one transaction returns mixed state.
     fn wrapper_pool(path: &Path, fired: Arc<AtomicBool>) -> DbPool {
+        crate::db::test_db::write_file(path).expect("write template db");
         let writes = r2d2::Pool::builder()
             .max_size(1)
             .connection_timeout(Duration::from_secs(15))
@@ -7266,10 +7254,6 @@ mod read_wrapper_tests {
                 }),
             )
             .expect("writes pool");
-        {
-            let conn = writes.get().expect("write conn");
-            crate::db::migrations::run_migrations(&conn, None).expect("migrations");
-        }
 
         let read_path = path.to_path_buf();
         let reads = r2d2::Pool::builder()

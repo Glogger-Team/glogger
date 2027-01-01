@@ -976,13 +976,10 @@ fn remember_bounded<T: PartialEq>(queue: &mut VecDeque<T>, value: T) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::migrations::run_migrations;
     use rusqlite::Connection;
 
     fn fresh_db() -> Connection {
-        let conn = Connection::open_in_memory().expect("open in-memory db");
-        run_migrations(&conn, None).expect("run migrations");
-        conn
+        crate::db::test_db::connection()
     }
 
     fn empty_aggregator() -> SurveySessionAggregator {
