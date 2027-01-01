@@ -55,55 +55,138 @@ def target_path(config: Path, mod: str, name: str) -> Path:
     return config / "mods" / mod / name
 
 
+def _stage_atomic(target: Path, data: bytes) -> Path:
+    """Write data to a temp file beside target and return the temp path."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
+    )
+    tmp = Path(tmp_name)
+    try:
+        try:
+            handle = os.fdopen(fd, "wb")
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+            raise
+        with handle:
+            handle.write(data)
+        return tmp
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
+def _atomic_write(target: Path, data: bytes) -> None:
+    tmp = _stage_atomic(target, data)
+    try:
+        os.replace(tmp, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
 def sync_mods(
     config: Path, dry_run: bool = False, check: bool = False
-) -> tuple[list[str], list[str]]:
-    """Return (updated, unchanged) lists of labels; with check=True, drift."""
-    changed: list[str] = []
+) -> tuple[list[str], list[str], list[str]]:
+    """Return (updated, unchanged, errors) labels; check=True reports drift."""
     same: list[str] = []
+    errors: list[str] = []
+    planned: list[tuple[str, bytes, Path]] = []
     for mod in MODS:
         for name in (*MOD_FILES, *SHARED_FILES):
-            wanted = source_bytes(mod, name)
-            target = target_path(config, mod, name)
-            current = target.read_bytes() if target.is_file() else None
             label = f"mods/{mod}/{name}"
+            try:
+                wanted = source_bytes(mod, name)
+            except OSError as exc:
+                errors.append(f"{label}: source read failed ({exc})")
+                continue
+            target = target_path(config, mod, name)
+            try:
+                current = target.read_bytes() if target.is_file() else None
+            except OSError as exc:
+                errors.append(f"{label}: target read failed ({exc})")
+                continue
             if current == wanted:
                 same.append(label)
-                continue
-            changed.append(label)
-            if check:
-                continue
-            if dry_run:
-                continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with open(target, "wb") as handle:
-                handle.write(wanted)
-    return changed, same
+            else:
+                planned.append((label, wanted, target))
+    changed = [label for label, _, _ in planned]
+    if errors or check or dry_run or not planned:
+        return ([] if errors else changed), same, errors
+    staged: list[tuple[str, Path, Path]] = []
+    try:
+        for label, wanted, target in planned:
+            try:
+                tmp = _stage_atomic(target, wanted)
+            except OSError as exc:
+                errors.append(f"{label}: write failed ({exc})")
+                break
+            staged.append((label, tmp, target))
+        if errors:
+            for _, tmp, _ in staged:
+                with contextlib.suppress(OSError):
+                    tmp.unlink()
+            return [], same, errors
+        written: list[str] = []
+        for index, (label, tmp, target) in enumerate(staged):
+            try:
+                os.replace(tmp, target)
+                written.append(label)
+            except OSError as exc:
+                errors.append(f"{label}: write failed ({exc})")
+                with contextlib.suppress(OSError):
+                    tmp.unlink()
+                for _, rest_tmp, _ in staged[index + 1 :]:
+                    with contextlib.suppress(OSError):
+                        rest_tmp.unlink()
+                break
+        return written, same, errors
+    except BaseException:
+        for _, tmp, _ in staged:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+        raise
 
 
 def install_layout(
     config: Path, force: bool, check: bool, dry_run: bool = False
-) -> tuple[list[str], bool]:
+) -> tuple[list[str], bool, list[str]]:
     source = ROOT / "layouts" / "glogger.json"
     target = config / "layouts" / "glogger.json"
-    wanted = source.read_bytes()
-    current = target.read_bytes() if target.is_file() else None
+    try:
+        wanted = source.read_bytes()
+    except OSError as exc:
+        msg = f"layouts/glogger.json: source read failed ({exc})"
+        return [f"layouts/glogger.json (source read failed: {exc})"], False, [msg]
+    try:
+        current = target.read_bytes() if target.is_file() else None
+    except OSError as exc:
+        msg = f"layouts/glogger.json: target read failed ({exc})"
+        return [f"layouts/glogger.json (unreadable: {exc})"], False, [msg]
     if current == wanted:
-        return ["layouts/glogger.json (unchanged)"], False
+        return ["layouts/glogger.json (unchanged)"], False, []
     if current is not None and not force:
         if check:
-            return ["layouts/glogger.json (differs; use --force-layout)"], False
-        return [
-            "layouts/glogger.json (skipped: exists; --force-layout overwrites)"
-        ], False
+            return ["layouts/glogger.json (differs; use --force-layout)"], False, []
+        return (
+            ["layouts/glogger.json (skipped: exists; --force-layout overwrites)"],
+            False,
+            [],
+        )
     action = "would overwrite" if current is not None else "would install"
     if check:
-        return [f"layouts/glogger.json (drift: {action})"], True
+        return [f"layouts/glogger.json (drift: {action})"], True, []
     if dry_run:
-        return [f"layouts/glogger.json ({action})"], True
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(wanted)
-    return ["layouts/glogger.json (installed)"], True
+        return [f"layouts/glogger.json ({action})"], True, []
+    try:
+        _atomic_write(target, wanted)
+    except OSError as exc:
+        msg = f"layouts/glogger.json: write failed ({exc})"
+        return [f"layouts/glogger.json (write failed: {exc})"], False, [msg]
+    return ["layouts/glogger.json (installed)"], True, []
 
 
 def merge_keys(
@@ -133,36 +216,46 @@ def merge_keys(
 
 def install_keys(
     config: Path, check: bool, dry_run: bool = False
-) -> tuple[list[str], bool]:
-    fragment = json.loads((ROOT / "keys-fragment.json").read_text(encoding="utf-8"))
+) -> tuple[list[str], bool, list[str]]:
+    try:
+        fragment = json.loads((ROOT / "keys-fragment.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        msg = f"keys-fragment.json: fragment read failed ({exc})"
+        return [f"keys-fragment.json (fragment read failed: {exc})"], False, [msg]
     target = config / "keys.json"
     if not target.exists():
-        return [
-            (
-                "keys.json (missing; open herdr-app once to create defaults, "
-                "then re-run --keys)"
-            )
-        ], False
+        return (
+            [
+                (
+                    "keys.json (missing; open herdr-app once to create defaults, "
+                    "then re-run --keys)"
+                )
+            ],
+            False,
+            [],
+        )
     try:
         existing = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        return [f"keys.json (unreadable: {exc})"], False
+        return [f"keys.json (unreadable: {exc})"], False, []
     if not isinstance(existing, dict):
-        return ["keys.json (not a JSON object; skipped)"], False
+        return ["keys.json (not a JSON object; skipped)"], False, []
     merged, notes = merge_keys(existing, fragment)
     if not notes:
-        return ["keys.json (already has the board binding)"], False
+        return ["keys.json (already has the board binding)"], False, []
     if merged == existing:
-        return notes, False
+        return notes, False, []
     if check:
-        return [f"{note} (would change)" for note in notes], True
+        return [f"{note} (would change)" for note in notes], True, []
     if dry_run:
-        return [f"{note} (would write)" for note in notes], True
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with open(target, "w", encoding="utf-8", newline="\n") as handle:
-        json.dump(merged, handle, indent=2)
-        handle.write("\n")
-    return notes, True
+        return [f"{note} (would write)" for note in notes], True, []
+    payload = (json.dumps(merged, indent=2) + "\n").encode("utf-8")
+    try:
+        _atomic_write(target, payload)
+    except OSError as exc:
+        msg = f"keys.json: write failed ({exc})"
+        return [f"keys.json (write failed: {exc})"], False, [msg]
+    return notes, True, []
 
 
 def self_test() -> int:
@@ -173,7 +266,7 @@ def self_test() -> int:
 
     with tempfile.TemporaryDirectory() as tmp:
         config = Path(tmp) / "herdr-app"
-        changed, same = sync_mods(config)
+        changed, same, _mod_errors = sync_mods(config)
         check("first sync writes all files", len(changed) == 6 and not same)
         for mod in MODS:
             for name in (*MOD_FILES, *SHARED_FILES):
@@ -184,10 +277,10 @@ def self_test() -> int:
                 target_path(config, mod, "parse.js").read_bytes()
                 == (ROOT / "parse.js").read_bytes(),
             )
-        changed, same = sync_mods(config)
+        changed, same, _mod_errors = sync_mods(config)
         check("second sync is a no-op", not changed and len(same) == 6)
         target_path(config, MODS[0], "main.js").write_text("drift", encoding="utf-8")
-        drift, _ = sync_mods(config, check=True)
+        drift, _, _ = sync_mods(config, check=True)
         check(
             "check reports drift without writing", drift == [f"mods/{MODS[0]}/main.js"]
         )
@@ -197,21 +290,27 @@ def self_test() -> int:
             == "drift",
         )
 
-        layout_notes, layout_changed = install_layout(config, force=False, check=False)
+        layout_notes, layout_changed, _layout_errors = install_layout(
+            config, force=False, check=False
+        )
         check(
             "layout installs when missing",
             "(installed)" in layout_notes[0] and layout_changed,
         )
         layouts = config / "layouts"
         layouts.joinpath("glogger.json").write_text("{}", encoding="utf-8")
-        notes, changed_flag = install_layout(config, force=False, check=False)
+        notes, changed_flag, _layout_errors = install_layout(
+            config, force=False, check=False
+        )
         check("existing layout is not overwritten", "skipped" in notes[0])
         check("skipped layout is not drift", not changed_flag)
         check(
             "skipped layout content untouched",
             layouts.joinpath("glogger.json").read_text(encoding="utf-8") == "{}",
         )
-        notes, changed_flag = install_layout(config, force=True, check=False)
+        notes, changed_flag, _layout_errors = install_layout(
+            config, force=True, check=False
+        )
         check(
             "force layout overwrites",
             "(installed)" in notes[0] and changed_flag,
@@ -232,7 +331,7 @@ def self_test() -> int:
             ),
             encoding="utf-8",
         )
-        notes, changed_flag = install_keys(config, check=False)
+        notes, changed_flag, _key_errors = install_keys(config, check=False)
         saved = json.loads(keys.read_text(encoding="utf-8"))
         check(
             "keys merge adds binding", any("added" in n for n in notes) and changed_flag
@@ -249,7 +348,7 @@ def self_test() -> int:
             "keys merge sets board binding",
             saved["global"].get("ctrl-shift-g") == "layout.toggle:board",
         )
-        notes, changed_flag = install_keys(config, check=False)
+        notes, changed_flag, _key_errors = install_keys(config, check=False)
         check(
             "second keys run is a no-op",
             any("already" in n for n in notes) and not changed_flag,
@@ -259,7 +358,7 @@ def self_test() -> int:
         config = Path(tmp) / "herdr-app"
         config.mkdir(parents=True)
         keys = config / "keys.json"
-        notes, changed_flag = install_keys(config, check=False)
+        notes, changed_flag, _key_errors = install_keys(config, check=False)
         check(
             "missing keys.json is left alone with a note",
             any("missing" in n for n in notes)
@@ -320,7 +419,7 @@ def self_test() -> int:
             "conflicting binding is not reported as would change",
             "(would change)" not in out.getvalue(),
         )
-        notes, changed_flag = install_keys(config, check=True)
+        notes, changed_flag, _key_errors = install_keys(config, check=True)
         check(
             "conflicting binding emits kept-existing note",
             any("kept existing" in n for n in notes)
@@ -343,7 +442,7 @@ def self_test() -> int:
         mod_path.write_bytes(original_mod)
 
         keys.write_text("{not json", encoding="utf-8")
-        notes, changed_flag = install_keys(config, check=False)
+        notes, changed_flag, _key_errors = install_keys(config, check=False)
         check(
             "unreadable keys.json is reported, not raised",
             any("unreadable" in n for n in notes)
@@ -351,7 +450,7 @@ def self_test() -> int:
             and keys.read_text(encoding="utf-8") == "{not json",
         )
         keys.write_text("[1, 2]", encoding="utf-8")
-        notes, changed_flag = install_keys(config, check=False)
+        notes, changed_flag, _key_errors = install_keys(config, check=False)
         check(
             "non-object keys.json is reported, not raised",
             any("not a JSON object" in n for n in notes)
@@ -359,7 +458,7 @@ def self_test() -> int:
             and keys.read_text(encoding="utf-8") == "[1, 2]",
         )
         keys.write_text(json.dumps({"global": None}), encoding="utf-8")
-        notes, changed_flag = install_keys(config, check=False)
+        notes, changed_flag, _key_errors = install_keys(config, check=False)
         check(
             "non-object keys section is skipped, not overwritten",
             any("global: not an object; skipped" in n for n in notes)
@@ -368,7 +467,7 @@ def self_test() -> int:
         )
         keys.unlink()
         keys.mkdir()
-        notes, changed_flag = install_keys(config, check=False)
+        notes, changed_flag, _key_errors = install_keys(config, check=False)
         check(
             "unreadable keys.json path (directory) is reported, not raised",
             any("unreadable" in n for n in notes) and not changed_flag,
@@ -377,14 +476,14 @@ def self_test() -> int:
         layouts_dir = config / "layouts"
         layouts_dir.mkdir(parents=True, exist_ok=True)
         layouts_dir.joinpath("glogger.json").write_text("{}", encoding="utf-8")
-        notes, changed_flag = install_layout(
+        notes, changed_flag, _layout_errors = install_layout(
             config, force=False, check=True, dry_run=False
         )
         check(
             "check of differing layout without force is not drift",
             "differs" in notes[0] and not changed_flag,
         )
-        notes, changed_flag = install_layout(
+        notes, changed_flag, _layout_errors = install_layout(
             config, force=True, check=True, dry_run=False
         )
         check(
@@ -420,6 +519,62 @@ def self_test() -> int:
             "normal mode summary says changed with total",
             rc == 0
             and "herdr-board: 8 changed, 0 mod files up to date" in out.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        config = Path(tmp) / "herdr-app"
+        blocked = config / "mods" / MODS[0]
+        blocked.parent.mkdir(parents=True)
+        blocked.write_text("blocked", encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--config", str(config), "--layout", "--keys"])
+        check(
+            "blocked mod dir reports failed path and exits nonzero",
+            rc == 1
+            and "error: mods/glogger-board/main.js" in out.getvalue()
+            and "1 failed" in out.getvalue()
+            and not (config / "mods" / MODS[1]).exists()
+            and not (config / "layouts").exists()
+            and not (config / "keys.json").exists(),
+        )
+        check(
+            "blocked mod dir leaves no temp files behind",
+            not list(config.rglob("*.tmp")),
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        config = Path(tmp) / "herdr-app"
+        blocked_target = target_path(config, MODS[0], "main.js")
+        blocked_target.mkdir(parents=True)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--config", str(config)])
+        check(
+            "unwritable target path reports failed path and exits nonzero",
+            rc == 1
+            and "error: mods/glogger-board/main.js" in out.getvalue()
+            and "1 failed" in out.getvalue()
+            and blocked_target.is_dir()
+            and not (config / "mods" / MODS[1] / "main.js").exists(),
+        )
+        check(
+            "unwritable target path leaves no temp files behind",
+            not list(config.rglob("*.tmp")),
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        config = Path(tmp) / "herdr-app"
+        config.mkdir(parents=True)
+        (config / "layouts").write_text("blocked", encoding="utf-8")
+        notes, changed_flag, layout_errors = install_layout(
+            config, force=False, check=False
+        )
+        check(
+            "layout write failure is reported, not raised",
+            not changed_flag
+            and any("write failed" in n for n in notes)
+            and any("layouts/glogger.json" in e for e in layout_errors),
         )
 
     saved_env = os.environ.get("HERDR_APP_HOME")
@@ -459,25 +614,35 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     config = Path(args.config) if args.config else default_config()
-    changed, same = sync_mods(config, dry_run=args.dry_run, check=args.check)
+    changed, same, mod_errors = sync_mods(
+        config, dry_run=args.dry_run, check=args.check
+    )
+    errors: list[str] = list(mod_errors)
     notes: list[str] = []
     extra_changes = 0
-    if args.layout or args.force_layout:
-        layout_notes, layout_changed = install_layout(
-            config, args.force_layout, args.check, args.dry_run
-        )
-        notes.extend(layout_notes)
-        extra_changes += 1 if layout_changed else 0
-    if args.keys:
-        key_notes, keys_changed = install_keys(config, args.check, args.dry_run)
-        notes.extend(key_notes)
-        extra_changes += 1 if keys_changed else 0
+    if not mod_errors:
+        if args.layout or args.force_layout:
+            layout_notes, layout_changed, layout_errors = install_layout(
+                config, args.force_layout, args.check, args.dry_run
+            )
+            notes.extend(layout_notes)
+            errors.extend(layout_errors)
+            extra_changes += 1 if layout_changed else 0
+        if args.keys:
+            key_notes, keys_changed, key_errors = install_keys(
+                config, args.check, args.dry_run
+            )
+            notes.extend(key_notes)
+            errors.extend(key_errors)
+            extra_changes += 1 if keys_changed else 0
     for label in changed:
         print(
             f"{'drift' if args.check else 'write' if not args.dry_run else 'would write'}: {label}"
         )
     for note in notes:
         print(note)
+    for error in errors:
+        print(f"error: {error}")
     total_changes = len(changed) + extra_changes
     if args.check:
         verb = "drifted"
@@ -485,10 +650,12 @@ def main(argv: list[str] | None = None) -> int:
         verb = "would change"
     else:
         verb = "changed"
-    print(
-        f"herdr-board: {total_changes} {verb}, {len(same)} mod files up to date "
-        f"(config {config})"
-    )
+    summary = f"herdr-board: {total_changes} {verb}, {len(same)} mod files up to date"
+    if errors:
+        summary += f", {len(errors)} failed"
+    print(f"{summary} (config {config})")
+    if errors:
+        return 1
     if args.check and total_changes:
         return 1
     return 0

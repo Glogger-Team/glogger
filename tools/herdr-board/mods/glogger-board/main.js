@@ -92,16 +92,24 @@ function linkify(text, { bare = false } = {}) {
   );
 }
 
+const CI_FAIL = [
+  "FAILURE",
+  "ERROR",
+  "TIMED_OUT",
+  "CANCELLED",
+  "ACTION_REQUIRED",
+  "STARTUP_FAILURE",
+];
+const CI_PASS = ["SUCCESS", "NEUTRAL", "SKIPPED"];
+
 function ciOf(rollup) {
   if (!Array.isArray(rollup) || !rollup.length) return "none";
   let pending = false;
   for (const c of rollup) {
     const v = String(c?.conclusion || c?.state || c?.status || "").toUpperCase();
-    if (!v) continue;
-    if (["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(v)) {
-      return "fail";
-    }
-    if (["PENDING", "IN_PROGRESS", "QUEUED", "EXPECTED", "WAITING"].includes(v)) pending = true;
+    if (CI_FAIL.includes(v)) return "fail";
+    if (CI_PASS.includes(v)) continue;
+    pending = true;
   }
   return pending ? "pending" : "pass";
 }

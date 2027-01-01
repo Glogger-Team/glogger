@@ -22,6 +22,7 @@ import {
   terminals,
   theme,
   watchFolder,
+  window,
 } from "herdr";
 import { matchLive, parseBoard } from "./parse.js";
 
@@ -69,11 +70,8 @@ export default class AgentBoardPersonal extends View {
     this.timers = [
       cx.timer.every(2000, (cx) => {
         if (this.closed) return;
+        if (window()?.visible === false) return;
         this.refresh(cx);
-      }),
-      cx.timer.every(30000, (cx) => {
-        if (this.closed) return;
-        cx.notify();
       }),
     ];
     const dir = this.dir();
@@ -89,7 +87,7 @@ export default class AgentBoardPersonal extends View {
           }
           if (this.closed) break;
           if (!Array.isArray(paths)) break;
-          this.refresh(cx);
+          if (window()?.visible !== false) this.refresh(cx);
         }
       });
     }
