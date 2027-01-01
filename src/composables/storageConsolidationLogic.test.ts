@@ -117,8 +117,12 @@ describe("vault identity helpers", () => {
     });
     assert.equal(ownerDisplay(SHARED_OWNER), "Account");
     assert.equal(ownerDisplay("Bob"), "Bob");
-    assert.equal(ownerKey("Alice", "Dreva"), ownerKey("Alice", "Dreva"));
+    assert.equal(
+      ownerKey("Alice", "Dreva"),
+      `Alice${String.fromCharCode(31)}Dreva`,
+    );
     assert.notEqual(ownerKey("Alice", "Dreva"), ownerKey("Bob", "Dreva"));
+    assert.notEqual(ownerKey("Alice", "Dreva"), ownerKey("Alice", "Elteria"));
   });
 
   it("recognizes routable Area zones only", () => {

@@ -2,7 +2,7 @@
  * Store-level pins for the brewery store: selection state, manual discovery
  * add/delete, identity-guarded loads, power-info batching, and combo/effect
  * derivations.
- * Run: `node --test src/stores/breweryStore.test.ts`
+ * Run: `node --test src/composables/breweryStore.test.ts`
  */
 // @ts-ignore: no @types/node on purpose (matches the other .test.ts files)
 import { describe, it } from "node:test";
@@ -196,7 +196,6 @@ describe("breweryStore discovery mutations", () => {
 
 describe("breweryStore backend loads", () => {
   it("loadDiscoveries installs rows and batches only missing power info keys", async () => {
-    setupSettings("Alice");
     const backend = installBackend({
       get_brewing_discoveries: () => [
         discovery({ id: 1, power: "Power", power_tier: 1 }),
@@ -212,6 +211,7 @@ describe("breweryStore backend loads", () => {
         return out;
       },
     });
+    setupSettings("Alice");
     const store = useBreweryStore();
     store.powerInfoMap = new Map([
       ["Power:1", powerInfo({ internal_name: "Cached" })],
@@ -235,11 +235,11 @@ describe("breweryStore backend loads", () => {
   });
 
   it("loadDiscoveries drops rows for a stale character identity", async () => {
-    setupSettings("Alice");
     const backend = installBackend({
       get_brewing_discoveries: () => [discovery({ id: 99 })],
       get_tsys_power_info_batch: () => ({}),
     });
+    setupSettings("Alice");
     const store = useBreweryStore();
     store.discoveries = [discovery({ id: 1 })];
 
@@ -297,7 +297,6 @@ describe("breweryStore backend loads", () => {
   });
 
   it("onInventoryImported is a no-op before load and rescans when loaded", async () => {
-    setupSettings("Alice");
     const backend = installBackend({
       scan_all_snapshots_for_brewing: () => ({
         new_discoveries: 1,
@@ -307,6 +306,7 @@ describe("breweryStore backend loads", () => {
       get_brewing_discoveries: () => [discovery({ id: 42 })],
       get_tsys_power_info_batch: () => ({}),
     });
+    setupSettings("Alice");
     const store = useBreweryStore();
     await store.onInventoryImported("Alice");
     assert.equal(backend.calls.length, 0);

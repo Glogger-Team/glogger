@@ -1,7 +1,7 @@
 /**
  * Store-level pins for the survey tracker: command dispatch, busy guards,
  * error refs, open-detail coordination, cache refreshes, and event handlers.
- * Run: `node --test src/stores/surveyTrackerStore.test.ts`
+ * Run: `node --test src/composables/surveyTrackerStore.test.ts`
  */
 // @ts-ignore: no @types/node on purpose (matches the other .test.ts files)
 import { describe, it } from "node:test";
@@ -447,10 +447,13 @@ describe("surveyTrackerStore event handlers", () => {
 
     backend.calls.length = 0;
     await store.handleSessionEnded({ session_id: 2, reason: "manual" });
-    assert.equal(
-      cmds(backend.calls).includes("survey_tracker_analytics"),
-      true,
-    );
+    assert.deepEqual(cmds(backend.calls).sort(), [
+      "survey_tracker_analytics",
+      "survey_tracker_historical_sessions",
+      "survey_tracker_recent_sessions",
+      "survey_tracker_session_detail",
+      "survey_tracker_status",
+    ]);
     assert.equal(
       backend.calls.find((c) => c.cmd === "survey_tracker_session_detail")?.args
         .sessionId,
@@ -464,26 +467,44 @@ describe("surveyTrackerStore event handlers", () => {
       map_internal_name: "Map",
       kind: "basic",
     });
+    assert.deepEqual(cmds(backend.calls).sort(), [
+      "survey_tracker_analytics",
+      "survey_tracker_historical_sessions",
+      "survey_tracker_session_detail",
+      "survey_tracker_status",
+    ]);
     assert.equal(
       backend.calls.find((c) => c.cmd === "survey_tracker_session_detail")?.args
         .sessionId,
       2,
     );
-    assert.equal(
-      cmds(backend.calls).includes("survey_tracker_analytics"),
-      true,
-    );
+
+    // A recorded use in another session refreshes history/analytics but not
+    // the open detail.
+    backend.calls.length = 0;
+    await store.handleUseRecorded({
+      use_id: 5,
+      session_id: 99,
+      map_internal_name: "Map",
+      kind: "basic",
+    });
+    assert.deepEqual(cmds(backend.calls).sort(), [
+      "survey_tracker_analytics",
+      "survey_tracker_historical_sessions",
+      "survey_tracker_status",
+    ]);
 
     backend.calls.length = 0;
     await store.handleUseCompleted(4);
+    assert.deepEqual(cmds(backend.calls).sort(), [
+      "survey_tracker_analytics",
+      "survey_tracker_historical_sessions",
+      "survey_tracker_session_detail",
+    ]);
     assert.equal(
       backend.calls.find((c) => c.cmd === "survey_tracker_session_detail")?.args
         .sessionId,
       2,
-    );
-    assert.equal(
-      cmds(backend.calls).includes("survey_tracker_analytics"),
-      true,
     );
 
     backend.calls.length = 0;
@@ -498,7 +519,10 @@ describe("surveyTrackerStore event handlers", () => {
       use_id: 4,
       node_entity_id: 9,
     });
-    assert.equal(cmds(backend.calls).includes("survey_tracker_status"), true);
+    assert.deepEqual(cmds(backend.calls).sort(), [
+      "survey_tracker_session_detail",
+      "survey_tracker_status",
+    ]);
     assert.equal(
       backend.calls.find((c) => c.cmd === "survey_tracker_session_detail")?.args
         .sessionId,

@@ -1,7 +1,7 @@
 /**
  * Store-level pins for the gourmand store: eaten-food loading/toggling,
  * filters, sorting, selection state, and uneaten export formatting.
- * Run: `node --test src/stores/gourmandStore.test.ts`
+ * Run: `node --test src/composables/gourmandStore.test.ts`
  */
 // @ts-ignore: no @types/node on purpose (matches the other .test.ts files)
 import { describe, it } from "node:test";

@@ -58,6 +58,17 @@ globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => {
   return handle;
 }) as typeof setTimeout;
 
+// `settings.installFromBackend()` applies font/opacity/zoom CSS variables
+// through `document.documentElement.style`; install the DOM stub at module
+// scope so tests that call `setupSettings()` before `installBackend()` work
+// in isolated runs too.
+const domScope = globalThis as unknown as Record<string, unknown>;
+domScope.document ??= {
+  visibilityState: "visible",
+  documentElement: { style: { setProperty() {}, zoom: "" } },
+  addEventListener() {},
+};
+
 export interface BackendCall {
   cmd: string;
   args: Record<string, unknown>;

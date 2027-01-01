@@ -193,9 +193,15 @@ export function searchUnifiedPlayerData(
   const yourItems: SearchResult[] = [];
   const yourSkills: SearchResult[] = [];
   const seen = new Set<string>();
+  // Match the store's `valuesByName` map: later rows overwrite earlier rows
+  // for duplicate item names (market_values is keyed by item_type_id).
+  const marketByName = new Map<string, { market_value: number }>();
+  for (const mv of input.marketValues) {
+    marketByName.set(mv.item_name, mv);
+  }
 
   function marketSuffix(name: string): string {
-    const mv = input.marketValues.find((v) => v.item_name === name);
+    const mv = marketByName.get(name);
     return mv ? ` · ${mv.market_value.toLocaleString()}g` : "";
   }
 

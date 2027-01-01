@@ -182,7 +182,7 @@ pub fn parse(json: &str) -> Result<HashMap<String, NpcInfo>, String> {
 /// would record a gift the player never spent.
 ///
 /// Twin of the area test in `statehelmNpcs`
-/// (`src/composables/useStatehelmTracker.ts`); a newly capped region must be
+/// (`src/composables/statehelmTrackerLogic.ts`); a newly capped region must be
 /// added in both places.
 pub const GIFT_CAPPED_AREAS: &[&str] = &["areastatehelm", "areastatehelmcaves"];
 
@@ -214,7 +214,7 @@ pub fn is_gift_capped_area(area_name: Option<&str>) -> bool {
 /// but his reputation only moves via his card reading) and Cheb (flat 25s from
 /// a repeatable quest, `npc_id = 0`).
 ///
-/// Mirror of the `giftTracking` field in `useStatehelmTracker.ts`; the two must
+/// Mirror of the `giftTracking` field in `statehelmTrackerLogic.ts`; the two must
 /// change together.
 pub fn has_gift_tastes(info: &NpcInfo) -> bool {
     !info.preferences.is_empty() || !info.gift_favor_tiers.is_empty()

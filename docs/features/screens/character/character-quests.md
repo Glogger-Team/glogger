@@ -221,7 +221,7 @@ Pure functions for quest data formatting, shared between the Character Quests sc
 - `extractNpcKeyFromFavorPath()` — parses `"AreaName/NPC_Foo"` to CDN key `"NPC_Foo"`.
 - `extractNpcDisplayFromFavorPath()` — parses to display name `"Foo"`.
 
-### Quest Requirements Composable (`src/composables/useQuestRequirements.ts`)
+### Quest Requirements Logic (`src/composables/questRequirementsLogic.ts`)
 
 Core personalization logic for evaluating quest requirements against player data:
 

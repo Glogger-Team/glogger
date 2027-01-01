@@ -3,7 +3,7 @@
  * collection, resolver math (crafts, chance buffer, cache), tracking
  * adjustments, project CRUD state, leveling-plan projects, history/stats,
  * and dynamic-item view-preference mutations.
- * Run: `node --test src/stores/craftingStore.test.ts`
+ * Run: `node --test src/composables/craftingStore.test.ts`
  */
 // @ts-ignore: no @types/node on purpose (matches the other .test.ts files)
 import { describe, it } from "node:test";
@@ -521,15 +521,16 @@ describe("craftingStore recipe resolver", () => {
       { currency: "CombatWisdom", per_craft: 5, total: 15 },
     ]);
 
-    // Cache hit: same inputs return the exact same result object.
-    const callsBefore = backend.calls.filter(
-      (c) => c.cmd === "resolve_items_batch",
+    // Cache hit: same inputs return the exact same result object without
+    // another ingredient item lookup.
+    const itemLookupsBefore = backend.calls.filter(
+      (c) => c.cmd === "resolve_item",
     ).length;
     const cached = await store.resolveRecipeIngredients(steel, 5);
     assert.equal(cached, resolvedRecipe);
     assert.equal(
-      backend.calls.filter((c) => c.cmd === "resolve_items_batch").length,
-      callsBefore,
+      backend.calls.filter((c) => c.cmd === "resolve_item").length,
+      itemLookupsBefore,
     );
 
     // Buffer change invalidates the key and re-buffers chance-consumed lines.
@@ -544,6 +545,13 @@ describe("craftingStore recipe resolver", () => {
     assert.notEqual(fresh, unbuffered);
     assert.equal(fresh.ingredients[1].expected_quantity, 3);
 
+    // Item-count quantity 2 and craft-count quantity 2 share the same number
+    // but must not collide in the cache: item-count 2 is 1 craft.
+    const itemCountTwo = await store.resolveRecipeIngredients(steel, 2);
+    assert.equal(itemCountTwo.craft_count, 1);
+    assert.equal(itemCountTwo.desired_quantity, 2);
+    assert.equal(itemCountTwo.ingredients[0].quantity_needed, 3);
+
     // Craft-count requests round-trip desired_quantity as crafts * output.
     const byCrafts = await store.resolveRecipeIngredients(
       steel,
@@ -554,6 +562,7 @@ describe("craftingStore recipe resolver", () => {
       undefined,
       true,
     );
+    assert.notEqual(byCrafts, itemCountTwo);
     assert.equal(byCrafts.craft_count, 2);
     assert.equal(byCrafts.desired_quantity, 4);
     assert.equal(byCrafts.ingredients[0].quantity_needed, 6);
@@ -782,7 +791,7 @@ describe("craftingStore project mutations", () => {
   });
 
   it("deletes active project, selects groups, and filters projects in a group", async () => {
-    installBackend({
+    const backend = installBackend({
       delete_crafting_project: () => null,
       get_crafting_projects: () => [],
     });
@@ -807,6 +816,13 @@ describe("craftingStore project mutations", () => {
     await store.deleteProject(2);
     assert.equal(store.activeProject, null);
     assert.deepEqual(store.projects, []);
+    assert.deepEqual(
+      backend.calls.find((c) => c.cmd === "delete_crafting_project"),
+      {
+        cmd: "delete_crafting_project",
+        args: { projectId: 2 },
+      },
+    );
   });
 
   it("creates a project from a leveling plan, aggregating craft counts per recipe", async () => {
@@ -966,11 +982,7 @@ describe("craftingStore history and stats", () => {
 });
 
 describe("craftingStore material availability and dynamic prefs", () => {
-  it("reads and persists dynamic-item disabled sets", async () => {
-    const first = setupSettings("Alice", {
-      view_preferences: { dynamicItems: { Crystal: [5, 6] } },
-    });
-    assert.equal(first.settings.activeCharacterName, "Alice");
+  it("reads and persists dynamic-item disabled sets with exact patch payloads", async () => {
     const backend1 = installBackend({
       save_settings_patch: () =>
         makeBackendSettings({
@@ -980,6 +992,10 @@ describe("craftingStore material availability and dynamic prefs", () => {
           view_preferences: { dynamicItems: { Crystal: [5, 6, 7] } },
         }),
     });
+    const first = setupSettings("Alice", {
+      view_preferences: { dynamicItems: { Crystal: [5, 6] } },
+    });
+    assert.equal(first.settings.activeCharacterName, "Alice");
     const store1 = useCraftingStore();
     assert.deepEqual(
       [...store1.getDynamicItemDisabledSet("Crystal")].sort(),
@@ -989,16 +1005,18 @@ describe("craftingStore material availability and dynamic prefs", () => {
 
     await store1.setDynamicItemDisabled("Crystal", 7, true);
     assert.equal(backend1.calls.length, 1);
-    assert.equal(backend1.calls[0].cmd, "save_settings_patch");
-    assert.equal(backend1.calls[0].args.expectedRevision, 0);
+    assert.deepEqual(backend1.calls[0], {
+      cmd: "save_settings_patch",
+      args: {
+        patch: { view_preferences: { dynamicItems: { Crystal: [5, 6, 7] } } },
+        expectedRevision: 0,
+      },
+    });
     assert.deepEqual(
       [...store1.getDynamicItemDisabledSet("Crystal")].sort(),
       [5, 6, 7],
     );
 
-    setupSettings("Alice", {
-      view_preferences: { dynamicItems: { Crystal: [5, 6] } },
-    });
     const backend2 = installBackend({
       save_settings_patch: () =>
         makeBackendSettings({
@@ -1008,17 +1026,58 @@ describe("craftingStore material availability and dynamic prefs", () => {
           view_preferences: { dynamicItems: { Crystal: [5, 6], Herb: [1, 2] } },
         }),
     });
+    setupSettings("Alice", {
+      view_preferences: { dynamicItems: { Crystal: [5, 6] } },
+    });
     const store2 = useCraftingStore();
     await store2.setAllDynamicItems("Herb", [1, 2], true);
     assert.equal(backend2.calls.length, 1);
+    assert.deepEqual(backend2.calls[0], {
+      cmd: "save_settings_patch",
+      args: {
+        patch: {
+          view_preferences: {
+            dynamicItems: { Crystal: [5, 6], Herb: [1, 2] },
+          },
+        },
+        expectedRevision: 0,
+      },
+    });
     assert.deepEqual(
       [...store2.getDynamicItemDisabledSet("Herb")].sort(),
       [1, 2],
     );
+
+    // Disabling a previously enabled item removes it from the stored list.
+    const backend3 = installBackend({
+      save_settings_patch: () =>
+        makeBackendSettings({
+          revision: 1,
+          active_character_name: "Alice",
+          active_server_name: "Dreva",
+          view_preferences: { dynamicItems: { Crystal: [5] } },
+        }),
+    });
+    setupSettings("Alice", {
+      view_preferences: { dynamicItems: { Crystal: [5, 7] } },
+    });
+    const store3 = useCraftingStore();
+    await store3.setDynamicItemDisabled("Crystal", 7, false);
+    assert.equal(backend3.calls.length, 1);
+    assert.deepEqual(backend3.calls[0], {
+      cmd: "save_settings_patch",
+      args: {
+        patch: { view_preferences: { dynamicItems: { Crystal: [5] } } },
+        expectedRevision: 0,
+      },
+    });
+    assert.deepEqual(
+      [...store3.getDynamicItemDisabledSet("Crystal")].sort(),
+      [5],
+    );
   });
 
   it("checks concrete and dynamic material availability with shortfall math", async () => {
-    setupSettings("Alice");
     const backend = installBackend({
       check_material_availability: (args) => {
         const ids = args.itemTypeIds as number[];
@@ -1044,6 +1103,7 @@ describe("craftingStore material availability and dynamic prefs", () => {
         itemInfo({ id: 21, name: "Crystal B" }),
       ],
     });
+    setupSettings("Alice");
     const store = useCraftingStore();
     const flat = new Map([
       [

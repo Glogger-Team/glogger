@@ -203,6 +203,27 @@ describe("calculatePrice", () => {
     assert.equal(result.chargeCustomer, 19);
   });
 
+  it("rounds material costs and percentage fees below half toward the nearest integer", () => {
+    const result = calculatePrice({
+      flatMaterials: new Map<string, FlattenedMaterial>([
+        ["a", material({ key: "a", item_name: "A", expected_quantity: 2 })],
+      ]),
+      materialPrices: new Map([
+        ["a", { unitPrice: 2.4, source: "market" as const }],
+      ]),
+      customerProvides: { a: 1 },
+      feeConfig: fee({ material_pct: 20, material_pct_basis: "yours" }),
+      totalCrafts: 1,
+    });
+    // 1 unit each side at 2.4 rounds to 2; fee = round(20% * 2) = round(0.4) = 0.
+    assert.equal(result.materials[0].your_cost, 2);
+    assert.equal(result.materials[0].their_value, 2);
+    assert.equal(result.yourMaterialCost, 2);
+    assert.equal(result.theirMaterialValue, 2);
+    assert.equal(result.materialPctFee, 0);
+    assert.equal(result.chargeCustomer, 2);
+  });
+
   it("charges a flat fee even with no materials", () => {
     const result = calculatePrice({
       flatMaterials: new Map(),

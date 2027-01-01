@@ -128,7 +128,7 @@ describe("searchQuickPlayerData", () => {
     assert.deepEqual(skills.results[0], {
       category: "Your Skills",
       label: "Mining",
-      detail: "Lv 30 · 1,200 XP",
+      detail: `Lv 30 · ${(1200).toLocaleString()} XP`,
       navigation: { view: "character", subTab: "skills" },
     });
   });

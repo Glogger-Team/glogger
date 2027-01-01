@@ -165,12 +165,24 @@ describe("summarizeRecipeBreakdown", () => {
     assert.equal(zero.cost_per_unit, null);
     assert.equal(zero.has_unknown_prices, false);
   });
+
+  it("rounds per-unit cost half up and passes the ingredients array through", () => {
+    const ingredients = [
+      ingredient({ unit_price: 5, total_price: 5, price_source: "market" }),
+    ];
+    const result = summarizeRecipeBreakdown(ingredients, 2);
+    assert.equal(result.total_cost, 5);
+    assert.equal(result.cost_per_unit, 3); // Math.round(2.5) === 3
+    assert.equal(result.ingredients, ingredients);
+  });
 });
 
 describe("formatGold", () => {
   it("rounds and suffixes positive amounts, sign-first for negatives", () => {
     assert.equal(formatGold(1234.6), "1,235g");
+    assert.equal(formatGold(1234.4), "1,234g");
     assert.equal(formatGold(0), "0g");
     assert.equal(formatGold(-1234.4), "-1,234g");
+    assert.equal(formatGold(-1234.6), "-1,235g");
   });
 });

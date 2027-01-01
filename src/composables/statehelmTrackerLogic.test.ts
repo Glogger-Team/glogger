@@ -142,8 +142,8 @@ describe("gift aggregation", () => {
   it("adds post-export live rows to an in-week baseline without double counting the anchor", () => {
     const live = {
       NPC_A: [
-        gift("NPC_A", "2026-01-12 04:00:00"), // inside baseline
-        gift("NPC_A", "2026-01-13 05:00:00"), // after anchor
+        gift("NPC_A", "2026-01-12 04:00:00"), // before anchor (inside baseline)
+        gift("NPC_A", "2026-01-13 05:00:00"), // exactly at anchor: strict > excludes it
         gift("NPC_A", "2026-01-13T06:00:00Z"), // after anchor
       ],
       NPC_C: [gift("NPC_C", "2026-01-14 05:00:00")],
@@ -362,21 +362,44 @@ describe("skill-driven target selection", () => {
       trains: ["Axe"],
       favorTier: "Friends",
     });
-    const magicNpc = status({
-      key: "NPC_MAGIC",
+    const sharedNpc = status({
+      key: "NPC_SHARED",
       name: "Magic Teacher",
-      trains: ["Magic"],
+      trains: ["Magic", "Arcane"],
       favorTier: "CloseFriends",
     });
-    const bySkill = statusesBySkillInternal([swordNpc, axeNpc, magicNpc]);
+    const lightningNpc = status({
+      key: "NPC_LIGHTNING",
+      name: "Lightning Teacher",
+      trains: ["Lightning"],
+      favorTier: "Friends",
+    });
+    const fireNpc = status({
+      key: "NPC_FIRE",
+      name: "Fire Teacher",
+      trains: ["Fire"],
+      favorTier: "Friends",
+    });
+    const bySkill = statusesBySkillInternal([
+      swordNpc,
+      axeNpc,
+      sharedNpc,
+      lightningNpc,
+      fireNpc,
+    ]);
     const npcIsCombat = new Map([
       ["NPC_SWORD", true],
       ["NPC_AXE", true],
-      ["NPC_MAGIC", true],
+      ["NPC_SHARED", true],
+      ["NPC_LIGHTNING", true],
+      ["NPC_FIRE", true],
     ]);
     const targets = selectGiftTargets({
       equipped: ["Sword", "Axe", "Sword"],
-      ranked: ["Sword", "Axe", "Magic"],
+      // Magic outranks the equipped skills here; equipped-first ordering must
+      // still process Sword/Axe before it. Arcane shares NPC_SHARED with Magic
+      // (NPC dedupe), and Fire is eligible but truncated by the slot cap.
+      ranked: ["Magic", "Sword", "Axe", "Arcane", "Lightning", "Fire"],
       cap: 3,
       wantCombat: true,
       statusesBySkill: bySkill,
@@ -386,6 +409,9 @@ describe("skill-driven target selection", () => {
         ["Sword", "Sword Skill"],
         ["Axe", "Axe Skill"],
         ["Magic", "Magic Skill"],
+        ["Arcane", "Arcane Skill"],
+        ["Lightning", "Lightning Skill"],
+        ["Fire", "Fire Skill"],
       ]),
     });
 
@@ -397,7 +423,8 @@ describe("skill-driven target selection", () => {
       })),
       [
         { key: "NPC_AXE", skill: "Axe Skill", equipped: true },
-        { key: "NPC_MAGIC", skill: "Magic Skill", equipped: false },
+        { key: "NPC_SHARED", skill: "Magic Skill", equipped: false },
+        { key: "NPC_LIGHTNING", skill: "Lightning Skill", equipped: false },
       ],
     );
   });

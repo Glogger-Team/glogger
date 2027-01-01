@@ -2,7 +2,7 @@
  * Store-level pins for Cook's Helper: selection toggles, helpful/filtered
  * recipe derivation, fresh-slate/clear resets, loaded state, and project
  * creation mutations.
- * Run: `node --test src/stores/cooksHelperStore.test.ts`
+ * Run: `node --test src/composables/cooksHelperStore.test.ts`
  */
 // @ts-ignore: no @types/node on purpose (matches the other .test.ts files)
 import { describe, it } from "node:test";

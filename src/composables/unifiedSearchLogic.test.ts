@@ -113,6 +113,32 @@ describe("searchUnifiedPlayerData", () => {
       },
     ]);
   });
+
+  it("uses the last market row for duplicate item names (valuesByName last-wins)", () => {
+    const result = searchUnifiedPlayerData(
+      {
+        inventoryItemCounts: { CopperOre: 2 },
+        storageByVault: {},
+        vaultNames: {},
+        aggregateInventory: [],
+        skills: [],
+        marketValues: [
+          { item_name: "CopperOre", market_value: 3 },
+          { item_name: "CopperOre", market_value: 99 },
+        ],
+      },
+      "copper",
+      10,
+    );
+    const items = result.find((c) => c.name === "Your Items")!.results;
+    assert.equal(items.length, 1);
+    assert.equal(items[0].detail, `x2 · Backpack · ${(99).toLocaleString()}g`);
+    const market = result.find((c) => c.name === "Market Values")!.results;
+    assert.deepEqual(
+      market.map((r) => r.detail),
+      ["3g", "99g"],
+    );
+  });
 });
 
 describe("mapUnifiedSearchResults", () => {
