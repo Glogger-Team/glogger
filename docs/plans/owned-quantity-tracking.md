@@ -204,9 +204,9 @@ remaining gap is aggregated item totals (ticket 04).
   `anchor_at`, or before it with no strictly-earlier history point, are skipped
   as already covered by the export snapshot; stored deltas are derived from the
   previous strictly-earlier point, out-of-order writes rebase later
-  non-snapshot rows, and successor deltas are refreshed on insert/update so
-  same-second chat merges and out-of-order snapshots preserve the delta
-  invariant. An unanchored same-second chat at the latest row still
+  `chat_event` rows up to the next absolute observation, and deltas are
+  re-derived for every reduced row so same-second chat merges and out-of-order
+  snapshots preserve the delta invariant. An unanchored same-second chat at the latest row still
   supersedes/aggregates the confirmed snapshot row; a later report import
   supersedes same-second chat and an out-of-order chat does not overwrite an
   existing `snapshot_import`.

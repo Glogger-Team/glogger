@@ -1439,6 +1439,12 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         // a retry that still fails leaves the gain unattributed (an
         // in-window later use may still reclaim it via retro-claim).
         let mut survey_tag_retries: Vec<PendingSurveyTag> = Vec::new();
+        // Session-boundary currency snapshots are deferred until the whole
+        // batch drain has applied its chat rows: a login marker precedes the
+        // batch's ChatMessage events, and writing its boundary first would
+        // stamp an absolute observation at poll time before later chat rows
+        // (with earlier log timestamps) and corrupt the delta chain.
+        let mut pending_session_boundaries: Vec<(String, String, String)> = Vec::new();
 
         // The watcher's file name scopes per-line byte offsets to one log
         // generation (chat logs are dated per-day files): the ledger guards'
@@ -2029,17 +2035,17 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                         if let Some((prev_char, prev_server)) = previous_identity
                             && (prev_char != character_name || prev_server != server)
                         {
-                            self.record_session_boundary_snapshot(
-                                &prev_char,
-                                &prev_server,
-                                &boundary_ts,
-                            );
+                            pending_session_boundaries.push((
+                                prev_char,
+                                prev_server,
+                                boundary_ts.clone(),
+                            ));
                         }
-                        self.record_session_boundary_snapshot(
-                            &character_name,
-                            &server,
-                            &boundary_ts,
-                        );
+                        pending_session_boundaries.push((
+                            character_name.clone(),
+                            server.clone(),
+                            boundary_ts,
+                        ));
                         self.last_currency_snapshot_at = Some(std::time::Instant::now());
                     }
                     // Emit only when the pair actually persisted (above);
@@ -2076,17 +2082,20 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                         let boundary_ts = crate::db::game_state_commands::normalize_contract_ts(
                             &format_db_timestamp(timestamp),
                         );
-                        self.record_session_boundary_snapshot(
-                            &active_char,
-                            &active_server,
-                            &boundary_ts,
-                        );
+                        pending_session_boundaries.push((active_char, active_server, boundary_ts));
                     }
                     apply_chat_logout_identity(&mut self.game_state, &character_name);
                     identity_mutated = true;
                 }
                 _ => {}
             }
+        }
+        // Flush session-boundary snapshots only after every chat row in the
+        // batch has been applied, so the bounded overlay sees the full batch
+        // and no boundary lands before same-batch chat rows with older log
+        // timestamps.
+        for (character, server, boundary_ts) in pending_session_boundaries {
+            self.record_session_boundary_snapshot(&character, &server, &boundary_ts);
         }
         // Batch-end retry for survey tags that failed mid-batch (TODO 53):
         // one more pass over the staged gains through the same atomic unit.
