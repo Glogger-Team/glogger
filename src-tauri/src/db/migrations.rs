@@ -6245,8 +6245,7 @@ mod tests {
     fn survey_use_id_guard_tolerates_malformed_details() {
         // Migrated schema: V112's inline rebuild installed the guarded
         // column, so malformed rows insert instead of aborting.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO item_transactions
                 (timestamp, character_name, server_name, item_name, quantity,
@@ -6719,8 +6718,7 @@ mod tests {
 
     #[test]
     fn v79_collapses_tz_twins_keeping_file_offset_rows() {
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         // Same line twice: backfill stamp (file offset) + scan stamp
         // (settings at UTC default, 5h early). Plus a genuine distinct milking.
         c.execute_batch(
@@ -6771,8 +6769,7 @@ mod tests {
 
     #[test]
     fn v80_normalizes_t_shaped_currency_anchors() {
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         // Legacy writer shape: ISO with `Z` stripped, `T` intact. A same-day
         // post-export event must accrue (space ' ' < 'T' before the fix meant
         // the guard dropped it).
@@ -7018,8 +7015,7 @@ mod tests {
         // v1 baseline created the table, nothing ever wrote to or read from
         // it — v85 drops it and its two indices. Idempotent on DBs where it
         // is already gone.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         for name in [
             "vendor_prices",
             "idx_vendor_prices_item",
@@ -7041,8 +7037,7 @@ mod tests {
         // v68 created the table for the OCR capture surface, batch-1 stripped
         // every writer/reader — v86 drops it and its three indices.
         // Idempotent on DBs where it is already gone.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         for name in [
             "stall_price_observations",
             "idx_spo_item",
@@ -7065,8 +7060,7 @@ mod tests {
         // NULL `price_total`; the UNIQUE key excludes `action`, so rescan
         // never fixes them. v87 backfills all three columns from
         // `raw_message`; re-run is a no-op.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO stall_events
                 (event_timestamp, event_at, log_timestamp, log_title,
@@ -7121,8 +7115,7 @@ mod tests {
         // the wrong label (or none) in owner-scoped queries. v88 stamps
         // `owner = player` (you can only hire your own stall); non-hire
         // NULL-owner rows stay untouched; re-run is a no-op.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO stall_events
                 (event_timestamp, event_at, log_timestamp, log_title,
@@ -7195,8 +7188,7 @@ mod tests {
         // the earlier fuller batch wholesale — quantities identical either
         // way, only provenance differs); same-batch genuine repeats stay.
         // Re-run deletes nothing (every group holds one batch).
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO stall_events
                 (event_timestamp, event_at, log_timestamp, log_title,
@@ -7226,7 +7218,7 @@ mod tests {
                  130.0, 130, 'Deradon bought Ruined Metal Flask at a cost of 130 per 1 = 130', 4, 0);",
         )
         .unwrap();
-        // v89 already ran inside run_migrations above with no dupes present;
+        // v89 already ran when the template was built with no dupes present;
         // invoke the function directly against the seeded dupes.
         migration_v89_collapse_stall_reingest_dupes(&c).unwrap();
         let n: i64 = c
@@ -7286,8 +7278,7 @@ mod tests {
         // (idx 5+6), the overlapping second import holds one (idx 7) — the
         // keeper must keep 2 (newest ids: 6+7), not the latest call alone.
         // The Bone Meal pair shares one import and stays.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO stall_events
                 (event_timestamp, event_at, log_timestamp, log_title,
@@ -7333,7 +7324,7 @@ mod tests {
                  '2026-06-28 22:18:46');",
         )
         .unwrap();
-        // v89 already ran inside run_migrations above with no dupes present;
+        // v89 already ran when the template was built with no dupes present;
         // invoke the function directly against the seeded dupes.
         migration_v89_collapse_stall_reingest_dupes(&c).unwrap();
         let n: i64 = c
@@ -7391,8 +7382,7 @@ mod tests {
         // Owner scoping: the same buyer line in two alts' stalls is two real
         // sales, not a re-ingest. The witness partition includes the owner,
         // so each alt keeps its own row (NULL-safe via COALESCE).
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO stall_events
                 (event_timestamp, event_at, log_timestamp, log_title,
@@ -7425,8 +7415,7 @@ mod tests {
         // (`created_at`): the `added` pair below spans two calls, the
         // same-call `removed` pair (one `created_at`, distinct indexes —
         // the live 4x-Pumpkin-Turret shape) is a genuine repeat and stays.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO stall_events
                 (event_timestamp, event_at, log_timestamp, log_title,
@@ -7472,7 +7461,7 @@ mod tests {
                  '2026-04-20 22:01:11');",
         )
         .unwrap();
-        // v89 already ran inside run_migrations above with no dupes present;
+        // v89 already ran when the template was built with no dupes present;
         // invoke v90 directly against the seeded dupes.
         migration_v90_collapse_stall_same_batch_dupes(&c).unwrap();
         let n: i64 = c
@@ -7533,8 +7522,7 @@ mod tests {
     #[test]
     fn migration_v84_creates_baseline_table() {
         // Shape: one row per (owner, item), upsert key + owner index.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute(
             "INSERT INTO stall_inventory_baseline (owner, item, quantity, price_unit, note)
              VALUES ('Deradon', 'Quality Reins', 5, 4500.0, 'counted')",
@@ -7562,10 +7550,9 @@ mod tests {
     fn migration_v82_clears_placeholder_children_before_parents() {
         // Guards the ordering fix: the parent rows live only in the
         // dedicated block, so the child ids resolve before the parents go.
-        // FKs are OFF on this fixture (plain open_in_memory), so an
+        // FKs are OFF on this in-memory fixture (no PRAGMA foreign_keys=ON), so an
         // early parent delete would orphan the children — no CASCADE rescue.
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO character_snapshots (character_name, server_name, snapshot_timestamp, race, raw_json) VALUES
                 ('???', 'Dreva', '2026-10-22T12:00:00Z', 'error', '{}'),
@@ -9160,8 +9147,7 @@ mod tests {
 
     #[test]
     fn migration_v111_normalizer_merges_remembered_conflicts_and_keeps_fallback() {
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO user_characters (character_name,server_name,source) VALUES
                 ('Alice','Dreva','manual'),
@@ -9247,8 +9233,7 @@ mod tests {
 
     #[test]
     fn migration_v111_normalizer_canonicalizes_every_raw_planner_key() {
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
+        let c = crate::db::test_db::connection();
         c.execute_batch(
             "INSERT INTO user_characters (character_name,server_name,source)
              VALUES ('Alice',' Dreva ','manual');
@@ -9321,9 +9306,7 @@ mod v112_twin_repair_tests {
     const TS: &str = "26-11-17 08:50:27";
 
     fn migrated() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        run_migrations(&c, None).unwrap();
-        c
+        crate::db::test_db::connection()
     }
 
     fn insert(

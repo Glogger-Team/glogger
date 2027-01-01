@@ -37,8 +37,10 @@ specta = { version = "=2.0.0-rc.29", features = ["derive"] }
 # the empty `test` feature; features unify, so this only affects test builds.
 tauri = { version = "2", features = ["test"] }
 # `create_scalar_function` drives the read-wrapper snapshot-interleaving tests;
-# dev-only so release builds keep the narrower rusqlite feature set.
-rusqlite = { version = "0.43", features = ["functions"] }
+# `serialize` backs the shared migrated-schema test DB template
+# (`db/test_db.rs`); dev-only so release builds keep the narrower rusqlite
+# feature set.
+rusqlite = { version = "0.43", features = ["functions", "serialize"] }
 specta-serde = "0.0.16"
 specta-typescript = "0.0.16"
 
