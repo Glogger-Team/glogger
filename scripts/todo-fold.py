@@ -24,7 +24,18 @@ the PR's Lint run gates the auto-merge.
 
 Usage:
   python scripts/todo-fold.py [--from-hook]
+  python scripts/todo-fold.py --check-closeout [--branch BRANCH] [--base REF] [--force]
   python scripts/todo-fold.py --self-test
+
+`--check-closeout` is the single-owner guard for the ticket PR's docs-only
+closeout commit: it exits 1 when another open PR already touches `TODO.md`,
+telling the worker to defer its `TODO.md` hunk or rebase before push. The
+owner query runs before the branch-changes-TODO check, so it also blocks
+the documented "before adding the hunk" flow. `--force` overrides the
+owner block (warning; use only when the owner PR is long-lived/tabled and
+the user approved). It fails open (exit 0 with a warning) when git/gh
+cannot be queried (including a missing `gh` binary or a query timeout),
+or when HEAD is detached (pass `--branch`).
 """
 
 from __future__ import annotations
@@ -233,7 +244,10 @@ def prune_content(content: str, matched: set[str]) -> str | None:
 
 
 def run(
-    cmd: list[str], cwd: Path, env: dict[str, str] | None = None
+    cmd: list[str],
+    cwd: Path,
+    env: dict[str, str] | None = None,
+    timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     proc = subprocess.run(
         cmd,
@@ -243,6 +257,7 @@ def run(
         encoding="utf-8",
         check=False,
         env=env,
+        timeout=timeout,
     )
     if proc.returncode != 0:
         detail = proc.stderr.strip() or proc.stdout.strip()
@@ -256,6 +271,159 @@ def repo_slug(root: Path, run_fn=run) -> str:
     if not match:
         raise RuntimeError(f"cannot derive owner/repo from origin remote: {remote}")
     return match.group(1)
+
+
+def parse_open_prs(raw: str) -> list[dict]:
+    try:
+        data = json.loads(raw or "[]")
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"cannot parse gh pr list JSON: {exc}") from exc
+    if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+        raise RuntimeError("invalid gh pr list JSON: expected list of objects")
+    return data
+
+
+def pr_file_paths(pr: dict) -> list[str]:
+    files = pr.get("files")
+    if not isinstance(files, list):
+        return []
+    paths: list[str] = []
+    for item in files:
+        path = item.get("path") if isinstance(item, dict) else item
+        if isinstance(path, str) and path:
+            paths.append(path)
+    return paths
+
+
+def other_todo_prs(prs: list[dict], branch: str) -> list[tuple[int, str]]:
+    """Open PRs other than `branch` whose changed files include TODO.md."""
+    owners: list[tuple[int, str]] = []
+    for pr in prs:
+        head = pr.get("headRefName")
+        if not isinstance(head, str) or head == branch:
+            continue
+        if TODO_NAME not in pr_file_paths(pr):
+            continue
+        number = pr.get("number")
+        owners.append((number if isinstance(number, int) else 0, head))
+    return sorted(owners)
+
+
+def branch_touches_todo(root: Path, base: str, run_fn=run) -> bool:
+    status = run_fn(["git", "status", "--porcelain", "--", TODO_NAME], root).stdout
+    if status.strip():
+        return True
+    merge_base = run_fn(["git", "merge-base", base, "HEAD"], root).stdout.strip()
+    diff = run_fn(
+        ["git", "diff", "--name-only", f"{merge_base}..HEAD", "--", TODO_NAME], root
+    ).stdout
+    return bool(diff.strip())
+
+
+GH_QUERY_TIMEOUT = 20.0
+
+
+def _run_gh_query(run_fn, root: Path, cmd: list[str]) -> str:
+    if run_fn is run:
+        return run(cmd, root, timeout=GH_QUERY_TIMEOUT).stdout
+    return run_fn(cmd, root).stdout
+
+
+def check_todo_closeout(
+    root: Path,
+    *,
+    branch: str | None = None,
+    base: str = "origin/main",
+    force: bool = False,
+    run_fn=run,
+) -> int:
+    """Fail closed (exit 1) when another open PR already touches TODO.md.
+
+    TODO.md closeout edits are single-owner: at most one open PR may carry a
+    TODO.md hunk at a time. The owner query runs before the branch-changes
+    check so the guard also applies before the hunk is added. Fails open
+    (exit 0 with a warning) when git/gh cannot be queried so an offline
+    worker is never blocked.
+    """
+    fail_open = (RuntimeError, OSError, subprocess.TimeoutExpired)
+    if branch is None:
+        try:
+            branch = run_fn(
+                ["git", "rev-parse", "--abbrev-ref", "HEAD"], root
+            ).stdout.strip()
+        except fail_open as exc:
+            print(
+                "todo-fold: check-closeout: cannot resolve current branch "
+                f"({exc}); skipping."
+            )
+            return 0
+    if branch == "HEAD":
+        print(
+            "todo-fold: check-closeout: detached HEAD — cannot identify the "
+            "current branch; pass --branch BRANCH or verify manually that no "
+            "other open PR touches "
+            f"{TODO_NAME}; skipping."
+        )
+        return 0
+    if force:
+        print(
+            "todo-fold: check-closeout: --force overriding the single-owner "
+            f"check; verify by hand that no other open PR touches {TODO_NAME} "
+            "before pushing."
+        )
+        return 0
+    try:
+        slug = repo_slug(root, run_fn)
+        raw = _run_gh_query(
+            run_fn,
+            root,
+            [
+                "gh",
+                "pr",
+                "list",
+                "--repo",
+                slug,
+                "--state",
+                "open",
+                "--limit",
+                "1000",
+                "--json",
+                "number,headRefName,files",
+            ],
+        )
+        owners = other_todo_prs(parse_open_prs(raw), branch)
+    except fail_open as exc:
+        print(
+            "todo-fold: check-closeout: cannot query open PRs "
+            f"({exc}); failing open — verify no other open PR touches "
+            f"{TODO_NAME} before pushing."
+        )
+        return 0
+    if owners:
+        refs = ", ".join(f"#{number} ({head})" for number, head in owners)
+        print(
+            f"todo-fold: check-closeout: another open PR touches {TODO_NAME}: {refs}. "
+            "TODO.md closeout edits are single-owner: defer your TODO.md hunk to a "
+            "post-merge docs commit/PR after that PR lands, or wait for it to merge "
+            "and rebase (keeping main's deletions + your bullet's removal) before "
+            "push — see docs/agents/workflow-contract.md § Fold."
+        )
+        return 1
+    try:
+        touches = branch_touches_todo(root, base, run_fn)
+    except fail_open as exc:
+        print(
+            f"todo-fold: check-closeout: cannot diff against {base} ({exc}); skipping."
+        )
+        return 0
+    if not touches:
+        print(
+            f"todo-fold: check-closeout: no other open PR touches {TODO_NAME}; "
+            f"branch does not change {TODO_NAME}; clear."
+        )
+        return 0
+    print(f"todo-fold: check-closeout: no other open PR touches {TODO_NAME}; clear.")
+    return 0
 
 
 def fold_inbox(
@@ -929,14 +1097,271 @@ def self_test() -> int:
             and worktree_registered_count(repo) == 1,
             f"local={fold_branches(repo)} remote={fold_branches(bare)}",
         )
+    # Closeout single-owner guard pins (pure parsing + injected runner; no
+    # network or gh call in self-test).
+    parsed_prs = parse_open_prs(
+        json.dumps(
+            [
+                {
+                    "number": 3,
+                    "headRefName": "feature/one",
+                    "files": [{"path": "TODO.md"}, {"path": "scripts/todo-fold.py"}],
+                },
+                {
+                    "number": 4,
+                    "headRefName": "feature/two",
+                    "files": [{"path": "README.md"}],
+                },
+                {
+                    "number": 5,
+                    "headRefName": "feature/three",
+                    "files": [{"path": "TODO.md"}],
+                },
+            ]
+        )
+    )
+    check(
+        "closeout guard finds other TODO PRs",
+        other_todo_prs(parsed_prs, "feature/three") == [(3, "feature/one")],
+        other_todo_prs(parsed_prs, "feature/three"),
+    )
+    try:
+        parse_open_prs("{not json")
+        bad_pr_json = False
+    except RuntimeError:
+        bad_pr_json = True
+    check("closeout guard rejects invalid gh JSON", bad_pr_json)
+
+    def fake_closeout_runner(
+        *,
+        branch="feature/mine",
+        status="",
+        committed="",
+        prs="[]",
+        fail_gh=None,
+        fail_branch=False,
+        fail_merge_base=False,
+    ):
+        def runner(cmd, cwd, env=None):
+            if cmd[:2] == ["git", "rev-parse"] and "--abbrev-ref" in cmd:
+                if fail_branch:
+                    raise RuntimeError("not a git repository")
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=f"{branch}\n", stderr=""
+                )
+            if cmd[:2] == ["git", "status"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout=status, stderr="")
+            if cmd[:2] == ["git", "merge-base"]:
+                if fail_merge_base:
+                    raise RuntimeError("no merge base")
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout="base123\n", stderr=""
+                )
+            if cmd[:2] == ["git", "diff"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout=committed, stderr="")
+            if cmd[:3] == ["git", "remote", "get-url"]:
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    stdout="https://github.com/Test/Repo.git\n",
+                    stderr="",
+                )
+            if cmd[:3] == ["gh", "pr", "list"]:
+                if fail_gh is not None:
+                    raise fail_gh
+                return subprocess.CompletedProcess(cmd, 0, stdout=prs, stderr="")
+            raise AssertionError(f"unexpected command: {cmd}")
+
+        return runner
+
+    def run_guard(runner, force=False):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = check_todo_closeout(Path("."), force=force, run_fn=runner)
+        return rc, out.getvalue()
+
+    other_todo_prs_json = json.dumps(
+        [
+            {
+                "number": 7,
+                "headRefName": "feature/other",
+                "files": [{"path": "TODO.md"}],
+            }
+        ]
+    )
+    rc, out = run_guard(
+        fake_closeout_runner(status=" M TODO.md\n", prs=other_todo_prs_json)
+    )
+    check(
+        "closeout guard blocks when another PR owns TODO.md",
+        rc == 1 and "#7" in out and "defer" in out,
+        f"rc={rc} out={out!r}",
+    )
+    rc, out = run_guard(
+        fake_closeout_runner(status="", committed="", prs=other_todo_prs_json)
+    )
+    check(
+        "closeout guard blocks before the branch adds a TODO.md hunk",
+        rc == 1 and "#7" in out,
+        f"rc={rc} out={out!r}",
+    )
+    rc, out = run_guard(fake_closeout_runner(status="", committed="", prs="[]"))
+    check(
+        "closeout guard clear when no owner and branch untouched",
+        rc == 0 and "does not change TODO.md" in out,
+        f"rc={rc} out={out!r}",
+    )
+    rc, out = run_guard(fake_closeout_runner(committed="TODO.md\n", prs="[]"))
+    check(
+        "closeout guard passes when no other PR touches TODO.md",
+        rc == 0 and "no other open PR" in out,
+        f"rc={rc} out={out!r}",
+    )
+    rc, out = run_guard(
+        fake_closeout_runner(
+            status=" M TODO.md\n",
+            prs=json.dumps(
+                [
+                    {
+                        "number": 8,
+                        "headRefName": "feature/mine",
+                        "files": [{"path": "TODO.md"}],
+                    },
+                    {
+                        "number": 9,
+                        "headRefName": "feature/docs",
+                        "files": [{"path": "README.md"}],
+                    },
+                ]
+            ),
+        )
+    )
+    check(
+        "closeout guard ignores own PR and non-TODO PRs",
+        rc == 0 and "no other open PR" in out,
+        f"rc={rc} out={out!r}",
+    )
+    rc, out = run_guard(
+        fake_closeout_runner(status=" M TODO.md\n", fail_gh=RuntimeError("gh exited 1"))
+    )
+    check(
+        "closeout guard fails open when gh query fails",
+        rc == 0 and "failing open" in out,
+        f"rc={rc} out={out!r}",
+    )
+    rc, out = run_guard(
+        fake_closeout_runner(status=" M TODO.md\n", fail_gh=FileNotFoundError("gh"))
+    )
+    check(
+        "closeout guard fails open when gh binary is missing",
+        rc == 0 and "failing open" in out,
+        f"rc={rc} out={out!r}",
+    )
+    rc, out = run_guard(
+        fake_closeout_runner(
+            status=" M TODO.md\n",
+            fail_gh=subprocess.TimeoutExpired(["gh", "pr", "list"], 20),
+        )
+    )
+    check(
+        "closeout guard fails open when gh query times out",
+        rc == 0 and "failing open" in out,
+        f"rc={rc} out={out!r}",
+    )
+    rc, out = run_guard(fake_closeout_runner(fail_branch=True))
+    check(
+        "closeout guard fails open when current branch cannot be resolved",
+        rc == 0 and "cannot resolve current branch" in out,
+        f"rc={rc} out={out!r}",
+    )
+    rc, out = run_guard(fake_closeout_runner(branch="HEAD"))
+    check(
+        "closeout guard fails open on detached HEAD",
+        rc == 0 and "--branch" in out,
+        f"rc={rc} out={out!r}",
+    )
+    rc, out = run_guard(
+        fake_closeout_runner(status="", committed="TODO.md\n", fail_merge_base=True)
+    )
+    check(
+        "closeout guard fails open when git diff against base fails",
+        rc == 0 and "cannot diff against" in out,
+        f"rc={rc} out={out!r}",
+    )
+    rc, out = run_guard(
+        fake_closeout_runner(status=" M TODO.md\n", prs=other_todo_prs_json),
+        force=True,
+    )
+    check(
+        "closeout guard --force overrides an owner PR with a warning",
+        rc == 0 and "overriding" in out,
+        f"rc={rc} out={out!r}",
+    )
+    check(
+        "closeout guard parses --branch/--base",
+        parse_check_closeout_args(["--branch", "feature/x", "--base", "main"])
+        == ("feature/x", "main", False),
+    )
+    check(
+        "closeout guard parses --force",
+        parse_check_closeout_args(["--force"]) == (None, "origin/main", True),
+    )
+    try:
+        parse_check_closeout_args(["--branch"])
+        missing_branch_value = False
+    except ValueError:
+        missing_branch_value = True
+    check("closeout guard rejects missing option value", missing_branch_value)
+    try:
+        parse_check_closeout_args(["--bogus"])
+        unknown_arg = False
+    except ValueError:
+        unknown_arg = True
+    check("closeout guard rejects unknown arguments", unknown_arg)
     print(f"todo-fold self-test: {passed}/{total} passed")
     return 0 if passed == total else 1
+
+
+def parse_check_closeout_args(args: list[str]) -> tuple[str | None, str, bool]:
+    branch: str | None = None
+    base = "origin/main"
+    force = False
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in ("--branch", "--base"):
+            if i + 1 >= len(args):
+                raise ValueError(f"todo-fold: {arg} requires a value")
+            if arg == "--branch":
+                branch = args[i + 1]
+            else:
+                base = args[i + 1]
+            i += 2
+            continue
+        if arg == "--force":
+            force = True
+            i += 1
+            continue
+        raise ValueError(f"todo-fold: unknown argument(s): {arg}")
+    return branch, base, force
 
 
 def main(argv: list[str] | None = None) -> int:
     args = (argv if argv is not None else sys.argv)[1:]
     if args == ["--self-test"]:
         return self_test()
+    if "--check-closeout" in args:
+        rest = [arg for arg in args if arg != "--check-closeout"]
+        try:
+            branch, base, force = parse_check_closeout_args(rest)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        try:
+            return check_todo_closeout(ROOT, branch=branch, base=base, force=force)
+        except Exception as exc:  # noqa: BLE001 - CLI boundary maps any failure to stderr
+            print(f"todo-fold: {exc}", file=sys.stderr)
+            return 1
     unknown = [arg for arg in args if arg != "--from-hook"]
     if unknown:
         print(f"todo-fold: unknown argument(s): {' '.join(unknown)}", file=sys.stderr)
