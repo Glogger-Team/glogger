@@ -220,8 +220,8 @@ def install_keys(
     try:
         fragment = json.loads((ROOT / "keys-fragment.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        msg = f"keys.json: fragment read failed ({exc})"
-        return [f"keys.json (fragment read failed: {exc})"], False, [msg]
+        msg = f"keys-fragment.json: fragment read failed ({exc})"
+        return [f"keys-fragment.json (fragment read failed: {exc})"], False, [msg]
     target = config / "keys.json"
     if not target.exists():
         return (
@@ -528,13 +528,15 @@ def self_test() -> int:
         blocked.write_text("blocked", encoding="utf-8")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            rc = main(["--config", str(config)])
+            rc = main(["--config", str(config), "--layout", "--keys"])
         check(
             "blocked mod dir reports failed path and exits nonzero",
             rc == 1
             and "error: mods/glogger-board/main.js" in out.getvalue()
             and "1 failed" in out.getvalue()
-            and not (config / "mods" / MODS[1]).exists(),
+            and not (config / "mods" / MODS[1]).exists()
+            and not (config / "layouts").exists()
+            and not (config / "keys.json").exists(),
         )
         check(
             "blocked mod dir leaves no temp files behind",
@@ -618,20 +620,21 @@ def main(argv: list[str] | None = None) -> int:
     errors: list[str] = list(mod_errors)
     notes: list[str] = []
     extra_changes = 0
-    if args.layout or args.force_layout:
-        layout_notes, layout_changed, layout_errors = install_layout(
-            config, args.force_layout, args.check, args.dry_run
-        )
-        notes.extend(layout_notes)
-        errors.extend(layout_errors)
-        extra_changes += 1 if layout_changed else 0
-    if args.keys:
-        key_notes, keys_changed, key_errors = install_keys(
-            config, args.check, args.dry_run
-        )
-        notes.extend(key_notes)
-        errors.extend(key_errors)
-        extra_changes += 1 if keys_changed else 0
+    if not mod_errors:
+        if args.layout or args.force_layout:
+            layout_notes, layout_changed, layout_errors = install_layout(
+                config, args.force_layout, args.check, args.dry_run
+            )
+            notes.extend(layout_notes)
+            errors.extend(layout_errors)
+            extra_changes += 1 if layout_changed else 0
+        if args.keys:
+            key_notes, keys_changed, key_errors = install_keys(
+                config, args.check, args.dry_run
+            )
+            notes.extend(key_notes)
+            errors.extend(key_errors)
+            extra_changes += 1 if keys_changed else 0
     for label in changed:
         print(
             f"{'drift' if args.check else 'write' if not args.dry_run else 'would write'}: {label}"
