@@ -947,6 +947,9 @@ export const useStartupStore = defineStore("startup", () => {
           });
         } catch (e) {
           const message = errorMessage(e);
+          if (committed) {
+            useTimerStore().forgetIdentity(request.character, request.server);
+          }
           if (!isTransitionCurrent(generation))
             return supersededTransitionResult();
           if (isSettingsFollowFailure(message)) {
@@ -1044,6 +1047,9 @@ export const useStartupStore = defineStore("startup", () => {
       });
     } catch (e) {
       const message = errorMessage(e);
+      if (committed) {
+        useTimerStore().forgetIdentity(request.character, request.server);
+      }
       if (isTransitionCurrent(generation)) {
         recordTransitionWarning(
           generation,
