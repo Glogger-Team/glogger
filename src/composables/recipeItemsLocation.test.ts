@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildRecipeStorageFingerprint,
+  buildRecipeVaultLabels,
   formatRecipeItemLocations,
   resolveRecipeItemLocationLabel,
 } from "./recipeItemsLocation.ts";
@@ -48,6 +49,24 @@ describe("resolveRecipeItemLocationLabel", () => {
     assert.equal(
       resolveRecipeItemLocationLabel("SomeVaultKey", new Map()),
       "SomeVaultKey",
+    );
+  });
+});
+
+describe("buildRecipeVaultLabels", () => {
+  it("skips null friendly names so Account Storage fallback resolves", () => {
+    const labels = buildRecipeVaultLabels([
+      { vault_key: "*AccountStorage_Serbule", npc_friendly_name: null },
+      { vault_key: "SerbuleVault", npc_friendly_name: "Serbule Vault" },
+    ]);
+    assert.equal(labels.has("*AccountStorage_Serbule"), false);
+    assert.equal(
+      resolveRecipeItemLocationLabel("*AccountStorage_Serbule", labels),
+      "Account Storage (Serbule)",
+    );
+    assert.equal(
+      resolveRecipeItemLocationLabel("SerbuleVault", labels),
+      "Serbule Vault",
     );
   });
 });
@@ -106,6 +125,24 @@ describe("buildRecipeStorageFingerprint", () => {
         vault_key: "SerbuleVault",
         item_name: "SkillBook_Carpentry",
         stack_size: 2,
+      },
+    ]);
+    assert.notEqual(a, b);
+  });
+
+  it("changes when item_name changes in the same vault and stack", () => {
+    const a = buildRecipeStorageFingerprint([
+      {
+        vault_key: "SerbuleVault",
+        item_name: "SkillBook_Carpentry",
+        stack_size: 1,
+      },
+    ]);
+    const b = buildRecipeStorageFingerprint([
+      {
+        vault_key: "SerbuleVault",
+        item_name: "SkillBook_Cooking",
+        stack_size: 1,
       },
     ]);
     assert.notEqual(a, b);
