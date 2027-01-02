@@ -99,3 +99,21 @@ warm) instead of deleting `target-bench/`, then `cargo test` in the same
   builds default to each worktree's own `src-tauri/target` (no global mise
   `CARGO_TARGET_DIR`). Benchmarks keep isolation by exporting
   `CARGO_TARGET_DIR=<wt>/src-tauri/target-bench` (wrapper passthrough).
+- **Shared cache growth/cleanup:** the shared target dir accumulates dependency
+  artifacts across worktrees; reclaim space by removing that directory while no
+  guarded cargo runs (`rm -rf ~/.cache/glogger/cargo-target`, or the no-HOME
+  fallback in the invoking checkout's `src-tauri/target`). A bare
+  `cargo clean` / `cargo clean -p glogger` inside one worktree with the shared
+  cache targeted wipes artifacts for every worktree (deps rebuild ~90s cold).
+  An explicit `CARGO_TARGET_DIR` is an unguarded passthrough — pointing it at
+  the shared cache bypasses the lock/owner guard; the wrapper must be run from
+  `src-tauri` (mise sets `dir="src-tauri"`). Self-test:
+  `python scripts/cargo-shared-target.py --self-test` (wired into
+  `lint:authoring` and CI).
+- **CI rust-cache/target notes:** `lint.yml` rust-tests pins
+  `CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target`, matching the
+  `rust-cache` workspace (`src-tauri`); `release-build.py` explicitly drops an
+  empty inherited `CARGO_TARGET_DIR` and otherwise forwards the resolved path
+  so `npm run tauri:build` bundles stay under the selected target dir (NSIS
+  output under `<target>/release/bundle/nsis`). Live restore/save and bundle
+  output remain to be confirmed on the next release/lint run.

@@ -69,19 +69,26 @@ def main() -> int:
         f"base: {args.base} {base_sha}\nstatus-at-cut:\n{status}\npackage-lock-sha256: {lock_hash}\n"
     )
     print(f"Baseline: {manifest}")
-    shared_target = os.environ.get("CARGO_TARGET_DIR")
-    if not shared_target:
-        home = os.environ.get("HOME") or os.environ.get("USERPROFILE")
-        shared_target = (
-            str(Path(home) / ".cache" / "glogger" / "cargo-target")
-            if home
-            else str(root / "src-tauri" / "target")
+    explicit_target = os.environ.get("CARGO_TARGET_DIR")
+    if explicit_target:
+        print(
+            "Cargo target (explicit CARGO_TARGET_DIR passthrough; lint/test guard bypassed): "
+            f"{explicit_target} (caller owns the target dir; raw cargo/tauri dev use {path / 'src-tauri' / 'target'})"
         )
-    print(
-        "Cargo target (lint/test guarded shared): "
-        f"{shared_target} (owner-stamp cleans glogger on worktree switch; "
-        "explicit CARGO_TARGET_DIR passthrough; raw cargo/tauri dev use src-tauri/target)"
-    )
+    else:
+        home = os.environ.get("HOME") or os.environ.get("USERPROFILE")
+        if home:
+            shared_target = str(Path(home) / ".cache" / "glogger" / "cargo-target")
+            label = "Cargo target (lint/test guarded shared)"
+        else:
+            # Mirrors cargo-shared-target.py's no-HOME fallback resolved inside
+            # the new worktree (the script lives in the new checkout).
+            shared_target = str(path / "src-tauri" / "target")
+            label = "Cargo target (lint/test shared fallback; no HOME/USERPROFILE)"
+        print(
+            f"{label}: {shared_target} (owner-stamp cleans glogger on worktree switch; "
+            "raw cargo/tauri dev use src-tauri/target)"
+        )
     print(
         "TODO closeout guard: before adding a TODO.md hunk run "
         "`python scripts/todo-fold.py --check-closeout`; if another open PR "
