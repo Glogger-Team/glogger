@@ -791,6 +791,12 @@ _JS_REGEX_PREV_KEYWORDS = frozenset(
     }
 )
 
+
+def _js_is_ws(ch: str) -> bool:
+    """ECMAScript WhiteSpace (incl. form feed, NBSP, FEFF, Unicode Zs)."""
+    return ch.isspace() or ch == "\ufeff"
+
+
 _JS_EXPR_END = frozenset(
     {"ident", "number", "string", "template", "regex", "]", "postfix"}
 )
@@ -839,7 +845,7 @@ def _scan_js_template(text: str, i: int) -> tuple[int, str] | None:
             expr_after_dot = False
             while j < n and depth > 0:
                 c = text[j]
-                if c in (" ", "\t", "\n", "\r", "\u2028", "\u2029"):
+                if _js_is_ws(c):
                     expr_gap_nl = expr_gap_nl or c in _JS_LINE_TERMINATORS
                     j += 1
                     continue
@@ -969,8 +975,7 @@ def _scan_js_template(text: str, i: int) -> tuple[int, str] | None:
                             expr_prev == ")"
                             and not expr_gap_nl
                             and j + 1 < n
-                            and text[j + 1]
-                            in (" ", "\t", "=", "\n", "\r", "\u2028", "\u2029")
+                            and (_js_is_ws(text[j + 1]) or text[j + 1] == "=")
                         ):
                             is_regex = False
                         else:
@@ -1158,6 +1163,7 @@ def strip_js_comments(text: str) -> str | None:
     prev_ident = ""
     paren_stack: list[str] = []
     pending_control = False
+    after_dot_flag = False
     gap = False
     gap_nl = False
 
@@ -1174,10 +1180,12 @@ def strip_js_comments(text: str) -> str | None:
 
     while i < n:
         ch = text[i]
-        if ch in (" ", "\t", "\n", "\r", "\u2028", "\u2029"):
+        if _js_is_ws(ch):
             mark_gap(ch in _JS_LINE_TERMINATORS)
             i += 1
             continue
+        after_dot = after_dot_flag
+        after_dot_flag = False
         if ch == "/" and i + 1 < n and text[i + 1] == "/":
             j = i + 2
             while j < n and text[j] not in _JS_LINE_TERMINATORS:
@@ -1245,10 +1253,11 @@ def strip_js_comments(text: str) -> str | None:
             out.append(word)
             i = j
             prev = "ident"
-            pending_control = word in _JS_CONTROL_PAREN_KEYWORDS or (
-                word == "await" and pending_control
+            pending_control = not after_dot and (
+                word in _JS_CONTROL_PAREN_KEYWORDS
+                or (word == "await" and pending_control)
             )
-            prev_ident = word
+            prev_ident = "" if after_dot else word
             continue
         if ch == "/":
             is_regex = _js_slash_is_regex(prev, prev_ident)
@@ -1259,7 +1268,7 @@ def strip_js_comments(text: str) -> str | None:
                     prev == ")"
                     and not gap_nl
                     and i + 1 < n
-                    and text[i + 1] in (" ", "\t", "=", "\n", "\r", "\u2028", "\u2029")
+                    and (_js_is_ws(text[i + 1]) or text[i + 1] == "=")
                 ):
                     is_regex = False
                 else:
@@ -1346,6 +1355,7 @@ def strip_js_comments(text: str) -> str | None:
             prev = "op"
             prev_ident = ""
             pending_control = False
+            after_dot_flag = True
             continue
         if ch in ("=", "!", "<", ">", "&", "|", "+", "-", "*"):
             j = i + 1
@@ -1357,7 +1367,11 @@ def strip_js_comments(text: str) -> str | None:
             flush()
             out.append(op)
             i = j
-            if op in ("++", "--") and prev in _JS_EXPR_END | {")", "}", ")_ctrl"}:
+            if op in ("++", "--", "!") and prev in _JS_EXPR_END | {
+                ")",
+                "}",
+                ")_ctrl",
+            }:
                 prev = "postfix"
             else:
                 prev = "op"
@@ -1666,6 +1680,26 @@ def strip_html_comments(text: str) -> str | None:
                 # need real parsing, so fail closed conservatively (even when
                 # the raw tag text ends in `/>`, which can be part of an
                 # unquoted attribute value rather than a self-closing marker).
+                return None
+            if (
+                is_self_closing
+                and not is_closing
+                and tag_name
+                in (
+                    "textarea",
+                    "title",
+                    "script",
+                    "style",
+                    "noscript",
+                    "iframe",
+                    "xmp",
+                    "noembed",
+                    "noframes",
+                    "plaintext",
+                )
+            ):
+                # `/>` can be part of an unquoted attribute value (e.g.
+                # <textarea data-x=/>); HTML/Vue still enters raw/RCDATA.
                 return None
             flush()
             out.append(tag_text)
@@ -2580,6 +2614,30 @@ def self_test() -> int:
         and strip_js_comments(tpl_prop_a) != strip_js_comments(tpl_prop_b)
         and strip_js_comments(tpl_nonnull_a) is not None
         and strip_js_comments(tpl_nonnull_a) != strip_js_comments(tpl_nonnull_b),
+    )
+    red_js_prop_a = "if (obj.return / (a / b)) /=[//]/.test(s); foo();\n"
+    red_js_prop_b = red_js_prop_a.replace("foo();", "bar();")
+    red_js_ts_a = "if (value! / (a / b)) /=[//]/.test(s); foo();\n"
+    red_js_ts_b = red_js_ts_a.replace("foo();", "bar();")
+    red_js_ff_a = "if\f(ok) /=[//]/.test(s); foo();\n"
+    red_js_ff_b = red_js_ff_a.replace("foo();", "bar();")
+    check(
+        "js: property/postfix division and ECMAScript whitespace pins differ",
+        strip_js_comments(red_js_prop_a) is not None
+        and strip_js_comments(red_js_prop_a) != strip_js_comments(red_js_prop_b)
+        and strip_js_comments(red_js_ts_a) is not None
+        and strip_js_comments(red_js_ts_a) != strip_js_comments(red_js_ts_b)
+        and strip_js_comments(red_js_ff_a) is not None
+        and strip_js_comments(red_js_ff_a) != strip_js_comments(red_js_ff_b),
+    )
+    red_textarea_a = (
+        "<template>\n  <textarea data-x=/><!-- old --></textarea>\n</template>\n"
+    )
+    red_textarea_b = red_textarea_a.replace("<!-- old -->", "<!-- new -->")
+    check(
+        "vue: textarea unquoted attr ending slash fails closed",
+        strip_vue_comments(red_textarea_a) is None
+        and strip_vue_comments(red_textarea_b) is None,
     )
     vue_ff_a = (
         "<template>\n  <div>hi</div>\n</template>\n"
