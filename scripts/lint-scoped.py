@@ -1422,7 +1422,7 @@ def strip_css_comments(text: str) -> str | None:
             i = after
             continue
         if text[i : i + 4].lower() == "url(" and (
-            i == 0 or not (text[i - 1].isalnum() or text[i - 1] in "_-")
+            i == 0 or not (text[i - 1].isalpha() or text[i - 1] in "_-")
         ):
             matched_url, url_end = _scan_css_unquoted_url(text, i + 4)
             if matched_url:
@@ -2520,6 +2520,14 @@ def self_test() -> int:
         strip_html_comments("<pre>a\nb</pre>") is None
         and strip_html_comments("<pre>a<!-- c -->b</pre>") is None
         and strip_vue_comments("<template>\n  <pre>a\nb</pre>\n</template>\n") is None,
+    )
+    css_digit_url_a = ".a{--x:1url(/*old*/x)}"
+    css_digit_url_b = ".a{--x:1url(/*new*/x)}"
+    check(
+        "css: digit-prefixed url() token stays verbatim",
+        strip_css_comments(css_digit_url_a) is not None
+        and "/*old*/" in (strip_css_comments(css_digit_url_a) or "")
+        and strip_css_comments(css_digit_url_a) != strip_css_comments(css_digit_url_b),
     )
     check(
         "css: escaped url() identifiers fail closed",
