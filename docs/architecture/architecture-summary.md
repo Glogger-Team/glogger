@@ -293,12 +293,13 @@ glogger/
 │           └── ChatManagement.vue
 │
 └── docs/
-    ├── reference/
-    │   ├── data-architecture.md       # Full architecture docs
+    ├── architecture/
     │   ├── architecture-summary.md    # This file
+    │   ├── game-state.md               # Game-state schema and store API
     │   └── implementation-checklist.md
-    └── guides/
-        └── working-with-data-architecture.md
+    ├── features/
+    ├── plans/
+    └── agents/
 ```
 
 ## Quick Start: Using the Architecture
@@ -411,16 +412,13 @@ npm run tauri:build
 
 ## Next Steps
 
-See [Data Architecture Reference](data-architecture.md) for:
+See [game-state.md](game-state.md), [live-event-streams.md](live-event-streams.md), and [cdn-data-parsing.md](cdn-data-parsing.md) for:
 
-- Detailed component descriptions
-- Complete event flow diagrams
-- Database schema details
-- Future enhancement plans
+- Database schema details and the centralized game-state system
+- Live event stream and chat data flow
+- CDN parsing and field schemas
 
-See [Working with Data Architecture](../guides/working-with-data-architecture.md) for:
+See [implementation-checklist.md](implementation-checklist.md) and [workflow-contract.md](../agents/workflow-contract.md) for:
 
-- Step-by-step implementation guides
-- Common patterns
-- Debugging tips
-- Performance optimization
+- Step-by-step implementation checklists
+- Common patterns and repository workflow rules

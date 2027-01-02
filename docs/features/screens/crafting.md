@@ -30,7 +30,7 @@ Entries cascade on delete from `crafting_projects`. The projects table also incl
 ### Component Hierarchy
 
 ```text
-CraftingView.vue                    — 7-tab container (Projects tab includes integrated Price Helper)
+CraftingView.vue                    — 9-tab container (Projects tab includes integrated Price Helper)
 ├── QuickCalcTab.vue                — single-recipe calculator
 │   └── IngredientTreeNode.vue      — recursive ingredient display
 ├── ProjectsTab.vue                 — project list + active project detail
@@ -44,7 +44,10 @@ CraftingView.vue                    — 7-tab container (Projects tab includes i
 │   └── SkillCraftingProgress.vue   — per-skill completion bars
 ├── CooksHelperTab.vue              — gourmand-aware uneaten food recipe finder
 │   └── CooksHelperRecipeRow.vue    — per-recipe row with material status
-└── SkillsTab.vue                   — per-skill crafting summary with recipe list
+├── BreweryTab.vue                  — brewing discovery journal and effect mapping
+├── SkillsTab.vue                   — per-skill crafting summary with recipe list
+├── RecipeBookTab.vue               — learned recipe book browser
+└── DynamicItemsTab.vue             — wildcard ingredient item configuration
 ```
 
 ### Ingredient Resolution
@@ -65,7 +68,9 @@ The core resolver (`resolveRecipeIngredients` in the store) handles:
 - [crafting-history.md](crafting/crafting-history.md) — Crafting History
 - [crafting-cookshelper.md](crafting/crafting-cookshelper.md) — Cook's Helper
 - [crafting-price-helper.md](crafting/crafting-price-helper.md) — Price Helper (integrated into Projects)
+- [crafting-brewery.md](crafting/crafting-brewery.md) — Brewery
 - [crafting-skills.md](crafting/crafting-skills.md) — Skills
+- [crafting-dynamic-items.md](crafting/crafting-dynamic-items.md) — Dynamic Items
 
 ## Tauri Commands
 

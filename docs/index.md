@@ -23,7 +23,7 @@ Core structure, patterns, and standards used across the app.
 - [survey-mechanics.md](architecture/survey-mechanics.md) — Behavioral catalog of the three survey-map kinds (Basic, Motherlode, Multihit): use mechanics, loot patterns, map lists per area, and parser disambiguation rules.
 - [game-state.md](architecture/game-state.md) — Centralized game state system: design principles, database schema, GameStateManager, frontend store API, and domain catalog.
 - [cdn-data-parsing.md](architecture/cdn-data-parsing.md) — How CDN JSON files are deserialized, typed, and stored with raw JSON preservation.
-- [cdn-field-schemas.json](architecture/cdn-field-schemas.json) — Machine-readable field inventory for all 27 CDN data types.
+- [cdn-field-schemas.json](architecture/cdn-field-schemas.json) — Machine-readable field inventory for all 28 CDN data types.
 - [cdn-gap-analysis.json](architecture/cdn-gap-analysis.json) — Per-file comparison of CDN fields vs what our Rust parsers currently capture.
 - [settings-file.md](architecture/settings-file.md) — How app configuration is stored and managed via the Rust settings system.
 - [user-data-management.md](architecture/user-data-management.md) — Multi-character/multi-server data scoping, server auto-detection, character management, market values, and aggregate views.
@@ -44,6 +44,8 @@ Core structure, patterns, and standards used across the app.
 - [capture-analysis-results.md](architecture/capture-analysis-results.md) — Devtools capture analysis: observed log events, parseable data formats, and feature opportunities identified from live gameplay captures.
 - [widget-sizing-audit.md](architecture/widget-sizing-audit.md) — Dashboard widget sizing audit: per-widget height inventory, grid system analysis, inconsistencies, and proposed standards.
 - [reconciliation-contract.md](architecture/reconciliation-contract.md) — Dual-write convention: per-domain anchor/delta/conflict/re-anchor declarations for session-baseline vs absolute-counter tracking, with verification shape and worked example.
+- [typography-audit.md](architecture/typography-audit.md) — Typography audit: font sizing, type scale usage, and findings.
+- [import-migration-cache-patterns.md](architecture/import-migration-cache-patterns.md) — Report import, migration, and cache patterns used across the app.
 
 ## Features
 
@@ -51,8 +53,11 @@ Cross-cutting feature documentation not tied to a single screen.
 
 - [chat-parser.md](features/chat-parser.md) — Chat log parser: file format, line parsing, channel exclusion, item link extraction, watch rules.
 - [chat-item-linking.md](features/chat-item-linking.md) — Detecting and linking item references in chat messages to CDN data.
-- [advanced-settings.md](features/advanced-settings.md) — Advanced Settings tab: log reparsing, database statistics, and diagnostics.
+- [advanced-settings.md](features/advanced-settings.md) — Advanced Settings tab: Developer Mode, Data Browser preferences, Character Report Watching, and dev-only Chat-Log Replay.
 - [dev-mode.md](features/dev-mode.md) — Dev Mode: toggle, dev panel window (game state, component showcase, testing helpers), hidden settings.
+- [vip-json-logging.md](features/vip-json-logging.md) — Observed VIP JSON Chat.log contract: types, twin rules, and shipped consumers.
+- [vip-json-signal-wishlist.md](vip-json-signal-wishlist.md) — Wishlist of VIP JSON signals that would unlock new tracking features.
+- [vip-json-observation-checklist.md](vip-json-observation-checklist.md) — Checklist for observing and recording new VIP JSON event types.
 - [update-notifications.md](features/update-notifications.md) — Update notifications: GitHub release check, bottom bar indicator, toast alert.
 - [trip-routing.md](features/trip-routing.md) — Trip routing: multi-zone route planner with zone graph, teleport-aware solver, bind location parsing.
 - [statehelm-gift-backfill.md](features/statehelm-gift-backfill.md) — Historical design record (retired with the Player.log pipeline): Statehelm weekly gift-status backfill from the game's own logs.
@@ -70,14 +75,15 @@ Per-screen documentation organized by view.
   - [widget-skill-tracking.md](features/screens/dashboard/widget-skill-tracking.md) — Live Skill Tracking widget: session XP gains.
   - [widget-items-incoming.md](features/screens/dashboard/widget-items-incoming.md) — Items Incoming widget: loot, crafts, summoned.
   - [widget-councils.md](features/screens/dashboard/widget-councils.md) — Councils widget: gold currency changes.
-  - [widget-current-zone.md](features/screens/dashboard/widget-current-zone.md) — Current Zone widget: area + NPCs with favor.
+  - [widget-current-zone.md](features/screens/dashboard/widget-current-zone.md) — Zone NPCs widget: area + NPCs with favor.
   - [widget-notes.md](features/screens/dashboard/widget-notes.md) — Notes widget: personal checklist.
-
   - [widget-critical-resources.md](features/screens/dashboard/widget-critical-resources.md) — Critical Resources widget: tracked item quantities.
-  - [widget-statehelm-summary.md](features/screens/dashboard/widget-statehelm-summary.md) — Statehelm Gifting widget: weekly gift progress.
+  - [widget-statehelm-summary.md](features/screens/dashboard/widget-statehelm-summary.md) — Statehelm Gifts widget: weekly gift progress.
   - [widget-watchword-alerts.md](features/screens/dashboard/widget-watchword-alerts.md) — Watchword Alerts widget: recent match feed.
   - [widget-death-tracker.md](features/screens/dashboard/widget-death-tracker.md) — Death Tracker widget: recent deaths, rez tracking, top rezzers.
+  - [widget-recipe-items.md](features/screens/dashboard/widget-recipe-items.md) — Recipe Items widget: recipe scrolls/skill books in inventory classified by learnability.
   - [widget-item-trends.md](features/screens/dashboard/widget-item-trends.md) — Item Trends widget: pinned item quantity history, latest counts, 30-day chart.
+  - [widget-milking-timers.md](features/screens/dashboard/widget-milking-timers.md) — Milking Timers widget: player-to-player milking leaderboards and self counter from Chat.log.
   - [widget-words-of-power.md](features/screens/dashboard/widget-words-of-power.md) — Words of Power widget: auto-captured crafted words with age counters and click-to-copy.
   - [widget-trip-planner.md](features/screens/dashboard/widget-trip-planner.md) — Trip Planner widget: zone-to-zone route planner with teleport-aware solver.
   - [widget-turn-in-planner.md](features/screens/dashboard/widget-turn-in-planner.md) — Turn-in Planner widget: batched turn-in routes for quests and work orders with ready and production modes.
@@ -92,11 +98,13 @@ Per-screen documentation organized by view.
   - [character-gourmand.md](features/screens/character/character-gourmand.md) — Gourmand tab.
   - [character-statehelm.md](features/screens/character/character-statehelm.md) — Statehelm tab: weekly gift tracker with NPC services and filters.
   - [character-buildplanner.md](features/screens/character/character-buildplanner.md) — Build Planner tab: combat build planning with mod/ability/CP management.
+  - [character-deaths.md](features/screens/character/character-deaths.md) — Deaths tab: character death history and rez tracking.
   - Account tab: server-wide aggregate view (wealth, inventory, skills across all characters). Uses `AggregateView.vue` from Dashboard components.
 
 ### Inventory
 
 - [inventory.md](features/screens/inventory.md) — Inventory screen: architecture, component hierarchy, vault capacity models.
+  - [inventory-consolidate.md](features/screens/inventory/inventory-consolidate.md) — Consolidate tab: storage consolidation planner and wizard checklist.
   - [inventory-live.md](features/screens/inventory/inventory-live.md) — (Removed, historical) Live Inventory tab; the emitting Player.log pipeline is gone, so the view is frozen history.
   - [inventory-snapshots.md](features/screens/inventory/inventory-snapshots.md) — Storage reports tab: point-in-time browsing from Export Storage as JSON (Settings → VIP).
   - [inventory-vaults.md](features/screens/inventory/inventory-vaults.md) — Storage Vault Database tab: area-grouped vault browser with capacity tracking.
@@ -116,7 +124,7 @@ Per-screen documentation organized by view.
 
 ### Economics
 
-- [economics.md](features/screens/economics.md) — Economics screen: architecture, component hierarchy, market/farming/surveying/item trends.
+- [economics.md](features/screens/economics.md) — Economics screen: architecture, component hierarchy, market/farming/surveying/stall tracker/item trends.
   - [economics-market.md](features/screens/economics/economics-market.md) — Market Prices tab: player-maintained price database.
   - [economics-farming.md](features/screens/economics/economics-farming.md) — Farming tab: frozen historic-only reader (Activity, Database, Wealth).
   - [economics-surveying.md](features/screens/economics/economics-surveying.md) — Surveying tab (Session / Session History / Analytics): survey tracker on the provenance pipeline, schema, commands, A3 stitching.
@@ -130,6 +138,7 @@ Per-screen documentation organized by view.
   - [chat-tells.md](features/screens/chat/chat-tells.md) — Tells tab: direct message conversations.
   - [chat-simple.md](features/screens/chat/chat-simple.md) — Party, Nearby, Guild, System tabs.
   - [chat-all.md](features/screens/chat/chat-all.md) — All Messages tab: global search with advanced filtering.
+  - [chat-json.md](features/screens/chat/chat-json.md) — VIP JSON chat log view.
   - [chat-watchwords.md](features/screens/chat/chat-watchwords.md) — Watchwords tab: rule-based alerts and notifications.
 
 ### Data Browser
@@ -147,6 +156,8 @@ Per-screen documentation organized by view.
   - [data-browser-brewing-buffs.md](features/screens/data-browser/data-browser-brewing-buffs.md) — Brewing Buffs tab (all potential brewing TSys powers).
   - [data-browser-lorebooks.md](features/screens/data-browser/data-browser-lorebooks.md) — Lorebooks tab (book reader).
   - [data-browser-titles.md](features/screens/data-browser/data-browser-titles.md) — Titles tab.
+  - [data-browser-achievements.md](features/screens/data-browser/data-browser-achievements.md) — Achievements tab (definitions, descriptions, icon metadata).
+  - [data-browser-treasure.md](features/screens/data-browser/data-browser-treasure.md) — Treasure (TSys) tab.
 
 ### Search
 
@@ -154,7 +165,7 @@ Per-screen documentation organized by view.
 
 ### Settings
 
-- [settings.md](features/screens/settings.md) — Settings screen: tabbed configuration for general, chat logs, user data, game data, advanced, and dev tools.
+- [settings.md](features/screens/settings.md) — Settings screen: tabbed configuration for general, app settings, chat logs, notifications, user data, game data, advanced, and game state.
 
 ### Help
 
@@ -168,7 +179,11 @@ Per-screen documentation organized by view.
 ## Agent Guides
 
 - [workflow-contract.md](agents/workflow-contract.md) — Authoritative workflow/review contract: tickets, backlog folds, review stages, merge authorization, harness tool routing.
-- [agents/](agents/) — Issue tracker conventions, triage-label vocabulary, and glossary/ADR workflow.
+- [issue-tracker.md](agents/issue-tracker.md) — When to use GitHub issues vs TODO backlog.
+- [triage-labels.md](agents/triage-labels.md) — Triage label vocabulary for user reports.
+- [gotchas.md](agents/gotchas.md) — Harness, tooling, and environment gotchas.
+- [domain.md](agents/domain.md) — Domain glossary/ADR pointer workflow.
+- [adr/0001-software-factory-loop.md](adr/0001-software-factory-loop.md) — ADR: software-factory loop decisions for backlog and ticket lifecycle.
 
 ## Plans
 
@@ -176,9 +191,21 @@ Active implementation plans and feature designs.
 
 - [brewing-helper.md](plans/brewing-helper.md) — Brewery tab: phases 1-4 implemented, phases 5-7 (aging, live tracking, session summary) remaining.
 - [quest-tracking.md](plans/quest-tracking.md) — Quest tracking system: quest event parsing, repeatable cooldowns, work orders, Statehelm quests, active quest browser.
+- [unified-search.md](plans/unified-search.md) — Unified search system: structured query syntax and Data Browser migration status.
+- [in-app-help.md](plans/in-app-help.md) — In-app help content, `helpKey` wiring, and Phase 5 polish.
 - [interactive-maps.md](plans/interactive-maps.md) — Interactive zone maps with NPC locations, landmarks, and live game state overlays.
 - [owned-quantity-tracking.md](plans/owned-quantity-tracking.md) — Track item/currency quantity changes over time with historical trend data.
 - [fe-to-rust-analysis.md](plans/fe-to-rust-analysis.md) — Frontend-to-Rust move analysis: candidates, thin-store pattern, ordering, and recommended first slice.
+- [gardening-helper.md](plans/gardening-helper.md) — Gardening helper plan (Phase 0 almanac shipped; Phase 1 blocked on an export plot-state field).
+- [quest-turn-in-helper.md](plans/quest-turn-in-helper.md) — Quest turn-in helper design.
+- [statehelm-favor-planner.md](plans/statehelm-favor-planner.md) — Statehelm gift planner design (shipped implementation: `plan_statehelm_gifts`, `useStatehelmPlanner`, Statehelm Gift Planner widget).
+- [storage-consolidation.md](plans/storage-consolidation.md) — Storage consolidation tool (implemented; Wizard Mode notes predate the Player.log retirement).
+- [skillbook-autowatchwords.md](plans/skillbook-autowatchwords.md) — Skillbook auto-watchwords design (shipped; retained as design history).
+- [casino-bet-tracker.md](plans/casino-bet-tracker.md) — Casino arena bet tracker design/history (arena match and betting tracking shipped).
+- [loot-redundancy-join-design.md](plans/loot-redundancy-join-design.md) — Loot redundancy join design (historical S4 design record).
+- [same-second-receipts-design.md](plans/same-second-receipts-design.md) — Same-second receipt design notes.
+- [combat-session-summary.md](plans/combat-session-summary.md) — Combat session summary design.
+- [deferred-tuning.md](plans/deferred-tuning.md) — Deferred tuning notes.
 
 ## Archive
 

@@ -21,10 +21,12 @@ A multi-tab reference browser for exploring all CDN game data, presented as a **
 - `src/components/DataBrowser/QuestBrowser.vue` — quests browser
 - `src/components/DataBrowser/NpcBrowser.vue` — NPCs browser
 - `src/components/DataBrowser/EnemyBrowser.vue` — enemies (AI) browser
+- `src/components/DataBrowser/AreaBrowser.vue` — areas browser (NPCs, monsters, storage vaults)
 - `src/components/DataBrowser/EffectBrowser.vue` — effects browser
 - `src/components/DataBrowser/BrewingBuffBrowser.vue` — brewing buffs browser (TSys Brewing profile)
 - `src/components/DataBrowser/LoreBrowser.vue` — lorebooks browser (book reader with category filter)
 - `src/components/DataBrowser/TitleBrowser.vue` — titles browser
+- `src/components/DataBrowser/AchievementBrowser.vue` — achievements browser
 - `src/components/DataBrowser/TsysBrowser.vue` — treasure system mods browser
 
 **Stores:**
@@ -49,10 +51,12 @@ DataBrowserOverlay.vue              — teleported overlay, type tabs, ESC/Ctrl+
 ├── QuestBrowser.vue                — quests with area/sort filters
 ├── NpcBrowser.vue                  — NPCs with area filter
 ├── EnemyBrowser.vue                — enemies (AI) with strategy filter
+├── AreaBrowser.vue                 — areas with NPCs, monsters, storage vaults
 ├── EffectBrowser.vue               — effects
 ├── BrewingBuffBrowser.vue         — brewing buffs (TSys Brewing profile)
 ├── LoreBrowser.vue                 — lorebooks with category filter + book reader
 ├── TitleBrowser.vue                — titles with color rendering
+├── AchievementBrowser.vue          — achievements with description/icon detail
 ├── TsysBrowser.vue                 — treasure mods with skill filter + tier breakdown
 └── DataBrowserSidebar.vue          — History / Favorites / Pinned tabs
 ```
@@ -123,9 +127,12 @@ All browsers follow a consistent two-panel layout (via their own PaneLayout):
 - [data-browser-quests.md](data-browser/data-browser-quests.md) — Quests
 - [data-browser-npcs.md](data-browser/data-browser-npcs.md) — NPCs
 - [data-browser-enemies.md](data-browser/data-browser-enemies.md) — Enemies (AI)
+- [data-browser-areas.md](data-browser/data-browser-areas.md) — Areas
 - [data-browser-effects.md](data-browser/data-browser-effects.md) — Effects
 - [data-browser-brewing-buffs.md](data-browser/data-browser-brewing-buffs.md) — Brewing Buffs
+- [data-browser-lorebooks.md](data-browser/data-browser-lorebooks.md) — Lorebooks
 - [data-browser-titles.md](data-browser/data-browser-titles.md) — Titles
+- [data-browser-achievements.md](data-browser/data-browser-achievements.md) — Achievements
 - [data-browser-treasure.md](data-browser/data-browser-treasure.md) — Treasure (TSys)
 
 ## Search & Filter Summary
@@ -139,9 +146,12 @@ All browsers follow a consistent two-panel layout (via their own PaneLayout):
 | Quests | Text (multi-field) | Area, cancellable, sort options | Computed |
 | NPCs | Text (name, description) | Area | Computed |
 | Enemies | Text (key, comment, abilities) | Strategy | Computed |
+| Areas | Text (friendly name, short name, key) | — | Computed |
 | Effects | Text (name) | — | 250ms |
 | Brewing Buffs | Text (name, prefix, suffix, skill) | Skill | Computed |
+| Lorebooks | Text (title, location hint, text) | Category | Computed |
 | Titles | Text (title, tooltip) | — | Computed |
+| Achievements | Text (name, description, id) | — | Computed |
 | Treasure | Text (name, skill, prefix, suffix, slot, key) | Skill | 250ms |
 
 ## Data Source & Backend
@@ -225,7 +235,7 @@ The `provideEntityNavigation` composable enables other parts of the app to open 
 
 1. **Startup:** `init_game_data()` compares cached version vs remote
 2. **Download:** Fetches fresh data if stale; falls back to cache if offline
-3. **Parse:** Loads all 27 JSON files into typed Rust structs with `raw_json` preservation
+3. **Parse:** Loads all 28 JSON files into typed Rust structs with `raw_json` preservation
 4. **Index:** Builds cross-type indices for efficient lookups
 5. **Serve:** Frontend queries go through Tauri commands to in-memory data
 6. **Refresh:** Users can force re-download via Settings > Game Data (CDN)

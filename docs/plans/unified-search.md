@@ -1,6 +1,6 @@
 # Unified Search System
 
-Scryfall-inspired structured search across all entity types with a single query syntax. Ref: https://scryfall.com/docs/syntax
+Scryfall-inspired structured search across all entity types with a single query syntax. Ref: <https://scryfall.com/docs/syntax>
 
 ## Current State
 
@@ -8,13 +8,13 @@ Phase 1 is complete. The unified search engine replaces the old `useQuickSearch`
 
 Both the **Quick Search Overlay** (Ctrl+F) and the **Dedicated Search Page** now use the unified engine. In-app syntax help is shown in both UIs when the search input is empty.
 
-The 11 **Data Browser** search UIs still use their own individual search commands and client-side filtering. These are the primary targets for Phase 3 migration.
+Ten **Data Browser** browsers now use the shared `useDataBrowserSearch` composable, and `ItemSearch` uses `SearchParser` directly (Phase 3/3b). The remaining Tauri-backed browsers (`EffectBrowser`, `TsysBrowser`) still use their own server-side search commands; `BrewingBuffBrowser` keeps its simple local filter.
 
 ## Search Syntax
 
 Scryfall-inspired with PG adaptations. Colon handling: filter keys are from a known set (`type`, `skill`, `area`, `level`, etc.) — any colon not preceded by a known key is treated as literal text (handles "Knife: Precision Slash").
 
-```
+```text
 Plain text           → substring match across all fields
 "quoted text"        → exact phrase match
 type:item            → restrict to entity type
@@ -60,6 +60,7 @@ Multiple filters AND together.
 ## Phases
 
 ### Phase 1: Foundation ✓ DONE
+
 - Rust `unified_search.rs` — query parser + search across ALL 11 entity types with relevance scoring
 - `useUnifiedSearch.ts` composable replacing `useQuickSearch` (single Tauri command + client-side player data)
 - Wire into QuickSearchOverlay + SearchView as drop-in replacement
@@ -68,17 +69,20 @@ Multiple filters AND together.
 - Feature documentation at [docs/features/screens/search.md](../features/screens/search.md)
 
 ### Phase 2: Enhanced UI
+
 - Syntax highlighting in search input
 - Filter autocomplete dropdowns
 - Bidirectional filter chips
 - Entity type tabs in results
 
-### Phase 3: Migrate Data Browsers ✓ DONE (8 of 11 browsers)
+### Phase 3: Migrate Data Browsers ✓ DONE (10 on `useDataBrowserSearch`, plus ItemSearch on `SearchParser`)
+
 Created a **TypeScript query parser** ([SearchParser.ts](../../src/utils/SearchParser.ts)) and a **shared composable** ([useDataBrowserSearch.ts](../../src/composables/useDataBrowserSearch.ts)) that applies unified search syntax client-side to each browser's preloaded data.
 
 **Approach:** Browsers keep their existing data loading patterns (preload-all or Tauri search) but replace manual `query.filter()` logic with the composable. Dropdown filters compose as pre-filters via computed refs.
 
-**Migrated:**
+**Migrated via `useDataBrowserSearch`:**
+
 - SkillBrowser — text-only, direct swap
 - TitleBrowser — text-only, direct swap
 - LoreBrowser — category dropdown as pre-filter + unified text search
@@ -87,18 +91,23 @@ Created a **TypeScript query parser** ([SearchParser.ts](../../src/utils/SearchP
 - RecipeBrowser — skill dropdown pre-filter + unified text (skill-selected mode); Tauri search (all-skills mode)
 - QuestBrowser — area/NPC/cancellable dropdowns as pre-filter + unified text + sort
 - AbilityBrowser — skill dropdown + monster toggle; client-side unified search (skill-selected), Tauri search (all-skills)
+- AreaBrowser — text-only over area names/keys
+- AchievementBrowser — text-only over name/description/id
 
-**Not migrated (staying as-is):**
+**Remaining as-is:**
+
 - EffectBrowser — lazy Tauri search, no preloaded data to filter client-side
 - TsysBrowser — TSys not in unified search entity types
-- ItemSearch — most complex (5 filter dimensions), deferred to Phase 3b
+- BrewingBuffBrowser — simple local text filter
 
 ### Phase 3b: Remaining Browsers
-- ~~ItemSearch.vue~~ ✓ DONE — search bar now accepts `keyword:`, `level:`, `slot:`, `"quoted phrases"`, and `-keyword:` syntax, merged with dropdown filters
+
+- ~~ItemSearch.vue~~ ✓ DONE — uses `SearchParser` directly for `keyword:`, `level:`, `slot:`, `"quoted phrases"`, and `-keyword:` syntax, merged with dropdown filters
 - TsysBrowser — needs `tsys` as a searchable entity type in unified_search.rs
 - EffectBrowser — could preload all effects to enable client-side filtering
 
 ### Phase 4: Advanced
+
 - Search history, saved searches
 - Fuzzy matching
 - Cross-entity search (e.g., "show recipes that produce items with keyword:Food")
@@ -172,5 +181,5 @@ These are the primary migration targets. Each currently has its own search UI th
 - [QuickSearchOverlay.vue](../../src/components/Search/QuickSearchOverlay.vue) — primary UI consumer
 - [SearchView.vue](../../src/components/Search/SearchView.vue) — full-page search view
 - [cdn_commands.rs](../../src-tauri/src/cdn_commands.rs) — existing search_* commands (still used by EffectBrowser, RecipeBrowser All mode, AbilityBrowser All mode)
-- [ItemSearch.vue](../../src/components/DataBrowser/ItemSearch.vue) — most complex browser search (Phase 3b target)
+- [ItemSearch.vue](../../src/components/DataBrowser/ItemSearch.vue) — items browser using `SearchParser` directly (Phase 3b migrated)
 - [search.md](../features/screens/search.md) — feature documentation

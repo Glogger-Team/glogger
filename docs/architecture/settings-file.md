@@ -144,14 +144,14 @@ Contains day-to-day configuration:
 - **Developer Mode** — reveals beta features, experimental tools, and extra debugging info (off by default)
 - **Data Browser** — raw-JSON panel, unobtainable-item visibility, history size
 - **Character Report Watching** — auto-ingest new character exports (chat detection + fallback polling)
-- **Player.log Upload** / **Dual-Log Replay** — dev-mode-only manual parse and paired replay tools
+- **Chat-Log Replay** — dev-mode-only Chat.log re-parse preview (re-emits chat events, never writes to the database)
 
 (Record counts, database compaction, and manual purges live in the **User Data** tab —
 `UserDataSettings.vue`; CDN table rebuild lives in the **Game Data** tab — `GameDataSettings.vue`.)
 
-### About Tab
+### Game State Tab
 
-Displays app version and build information.
+`GameStateDebug.vue` exposes live game-state inspection. It is visible when dev mode is **off** and hidden when dev mode is on (the Dev Panel provides the Game State inspector). App version/build info lives in the Help overlay's About tab (`src/components/Help/AboutTab.vue`).
 
 ### Component Conventions
 

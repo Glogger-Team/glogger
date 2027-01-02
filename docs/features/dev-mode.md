@@ -28,12 +28,11 @@ A standalone Tauri window (`src/dev-panel/`) that opens independently of the mai
 
 ### Hidden Sections in Advanced Settings
 
-When dev mode is **off**, the following sections in Settings > Advanced are hidden:
+When dev mode is **off**, the dev-only sections in Settings > Advanced are hidden:
 
-- Player.log Upload (manual log file parsing)
-- Dual-Log Replay (interleaved Player.log + Chat.log replay)
+- Chat-Log Replay (re-parses a `Chat.log` and re-emits chat events for debugging; preview only, never writes to the database)
 
-These are revealed when dev mode is turned on.
+This is revealed when dev mode is turned on. The retired Player.log manual upload and dual-log replay tools no longer exist.
 
 ### Game State Tab in Settings
 

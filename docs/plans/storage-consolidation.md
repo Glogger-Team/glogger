@@ -1,5 +1,7 @@
 # Storage Consolidation Tool (v2)
 
+> **Status (2027-01-02): implemented.** `storageConsolidationLogic.ts`, `useStorageConsolidation.ts`, and `ConsolidateTab.vue` ship Plan/Wizard modes. Wizard Mode's auto-detection note below predates the Player.log retirement (`ProcessAddItem`/`ProcessDeleteItem` events are dead); manual checklist progress remains the supported path.
+
 An inventory optimization tool that helps players consolidate scattered items, utilize type-specific storage, and execute pickup/dropoff plans zone-by-zone.
 
 ## Core Goals

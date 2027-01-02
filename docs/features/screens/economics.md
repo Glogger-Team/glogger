@@ -25,6 +25,8 @@ The economics screen consolidates tools for tracking wealth, market prices, farm
 - `src/components/Economics/EconomicsSurveyView.vue` — surveying 3-tab wrapper
 - `src/components/Surveying/` — SurveyTrackerView, HistoricalTab, AnalyticsTab
 - `src/components/Economics/ItemTrendsView.vue` — item quantity trends + backfill
+- `src/components/Economics/CouncilWealthView.vue` — council wealth history view
+- `src/components/StallTracker/StallTrackerView.vue` — stall tracker (shop log analytics)
 
 **Stores:**
 
@@ -54,7 +56,7 @@ EconomicsView.vue                   — tab container
 - [economics-farming.md](economics/economics-farming.md) — Farming Sessions
 - [economics-surveying.md](economics/economics-surveying.md) — Surveying Sessions
 - [economics-item-trends.md](economics/economics-item-trends.md) — Item Quantity Trends
-- Stall Tracker — not yet implemented
+- [economics-stall-tracker.md](economics/economics-stall-tracker.md) — Stall Tracker (shop log analytics)
 
 ## Database Tables
 

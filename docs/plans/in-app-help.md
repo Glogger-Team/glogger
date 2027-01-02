@@ -72,9 +72,9 @@ Target: readable in under 30 seconds per screen.
 
 ### Phase 4: Remaining screens
 
-- Chat Logs + 9 sub-tabs
+- Chat Logs + 11 sub-tabs
 - Search, Settings
-- Data Browser + 11 browser types
+- Data Browser + 14 browser types
 - Surveying + sub-tabs
 
 ### Phase 5: Polish

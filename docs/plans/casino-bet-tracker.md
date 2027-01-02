@@ -22,6 +22,7 @@ Parse arena fight announcements, bet confirmations, and outcomes. Track bet hist
 ## Other Log Events
 
 Arena captures now exist (see "Confirmed Log Events" above), and the events below are handled by the shipped parsers (`ArenaTracker` / `ArenaBetTracker`); kept here as reference:
+
 - `ProcessScreenText` — fight announcements, bet confirmations, outcomes
 - `ProcessTalkScreen` — arena NPC bet placement dialogue
 - `[Status]` chat — "You used N councils" (bet) / "You received N Councils" (payout) — already parsed as `CouncilsChanged`
@@ -31,7 +32,7 @@ Arena captures now exist (see "Confirmed Log Events" above), and the events belo
 
 Follows [survey aggregator](../../src-tauri/src/survey/aggregator.rs) pattern:
 
-```
+```text
 Idle → FightAnnounced → BetPlaced → FightInProgress → FightResolved → PayoutSettled
 ```
 
@@ -39,45 +40,47 @@ Cross-source correlation via timestamp proximity (Player.log events + chat Counc
 
 ## Data Model
 
-- **casino_fights**: fight_id, fighters, odds, winner, timestamps
-- **casino_bets**: fight_id FK, bet_on, wager, odds, outcome, payout, net_profit
-- **casino_sessions**: grouping with denormalized totals (like survey_sessions)
+Shipped as `arena_matches` (migration v64) and `arena_bets` (migration v65, dedup via `idx_arena_bets_dedup`); there are no `casino_fights`/`casino_bets`/`casino_sessions` tables. `arena_bets` stores the wager, pick, opponent, odds/payout fields, outcome, and net profit, aggregated into `ArenaStats.betting`.
 
 ## UI
 
-New "Casino" tab under Economics view with sub-tabs:
-- **Live**: active fight card, recent bets, running P&L
-- **History**: bet history table with date/fighter/outcome filters
-- **Analytics**: total P&L, win rate, P&L over time chart, streaks, per-fighter breakdown
+Shipped as the **Arena** dashboard widget (`ArenaWidget.vue`, id `arena`), not an Economics Casino tab. It shows rankings, H2H matrix, matchup predictor, and personal betting rate/P&L; no separate Live/History/Analytics tab pages were built.
 
 ## Phases
 
+> The phases below are the original design sketch; the shipped implementation is summarized under Status above.
+
 ### Phase 0: Log Sample Collection (PREREQUISITE)
+
 - Capture full betting cycle via debug capture in-game
 - Document ProcessScreenText, ProcessTalkScreen, and chat messages
 - Store in `docs/samples/player-log-samples/casino-arena/`
 - **This gates everything else**
 
 ### Phase 1: Parser
-- `src-tauri/src/casino/parser.rs` — parse arena-specific events
+
+- `src-tauri/src/arena_parser.rs` — parse arena-specific events (shipped)
 - Extend ChatStatusEvent if needed
 
 ### Phase 2: Aggregator
-- `src-tauri/src/casino/aggregator.rs` — cross-source state machine
+
+- `ArenaTracker` / `ArenaBetTracker` state machines in `arena_parser.rs` (shipped)
 - Wire into coordinator
 
 ### Phase 3: Persistence
-- DB migration, read/write functions, Tauri commands
+
+- DB migrations v64 (`arena_matches`) / v65 (`arena_bets`), read/write functions, Tauri commands (shipped)
 
 ### Phase 4: Frontend — basic UI
-- CasinoView with History tab under Economics
+
+- Shipped as the Arena dashboard widget (`ArenaWidget.vue`), not an Economics Casino view
 
 ### Phase 5: Analytics + Polish
-- P&L charts, win rate, streaks, live session tracking
+
+- Arena widget ships rankings, H2H matrix, predictor, and betting P&L; no separate P&L chart/history tab pages
 
 ## Key Files
 
-- [survey/aggregator.rs](../../src-tauri/src/survey/aggregator.rs) — primary pattern to follow
-- [coordinator.rs](../../src-tauri/src/coordinator.rs) — event pipeline wiring
-- [chat_status_parser.rs](../../src-tauri/src/chat_status_parser.rs) — CouncilsChanged already parsed
-- [EconomicsView.vue](../../src/components/Economics/EconomicsView.vue) — where Casino tab goes
+- [arena_parser.rs](../../src-tauri/src/arena_parser.rs) — arena match and bet parsing
+- [arena_commands.rs](../../src-tauri/src/db/arena_commands.rs) — persistence and stats aggregation
+- [ArenaWidget.vue](../../src/components/Dashboard/widgets/ArenaWidget.vue) — dashboard UI

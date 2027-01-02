@@ -1,5 +1,7 @@
 # Skillbook Autowatchwords
 
+> **Status (2027-01-02): shipped.** `snapshot_skill_abilities` (migration v74), `skillbook_watch.rs`, `useAutoSkillbookWatch.ts`, and the Auto Skillbooks panel in `WatchwordsView.vue` implement this plan. Retained as design history.
+
 Auto-watch chat for skill books the player doesn't own, with trained-skills and future-skills modes.
 
 ## CDN Data Chain
@@ -14,7 +16,7 @@ Item `Name` field (e.g., "Unarmed: Headbutt 2") is what appears in chat links as
 
 Character export JSON contains abilities per skill. Cross-reference `BestowAbility` field against player's ability list to find unknown books.
 
-**Prerequisite**: Character ability storage — current import only stores skill levels, not abilities. Need new `snapshot_skill_abilities` table.
+**Ability storage**: shipped in migration v74 (`snapshot_skill_abilities`); character report import populates it and `get_snapshot_skill_abilities` exposes it to the watch rule builder.
 
 ## Watch Rule Generation
 
@@ -25,6 +27,7 @@ Channels: Trade + Global (configurable). Notifications: sound + toast (configura
 ## UI
 
 "Auto Skillbooks" panel in Chat > Watchwords view:
+
 - Master toggle, mode selector (trained/future/both)
 - Skill checklist for future mode
 - Channel + notification preferences
@@ -36,24 +39,29 @@ Settings stored in `skillbook_autowatch` config block.
 ## Phases
 
 ### Phase 1: Character Ability Storage (prerequisite)
+
 - `snapshot_skill_abilities` table migration
 - Store abilities during character import
 - Tauri commands for querying abilities
 
 ### Phase 2: Skillbook Index
+
 - Build `HashMap<String, Vec<SkillbookInfo>>` keyed by skill at CDN load
 - `get_skillbooks_for_skill` and `get_missing_skillbooks` commands
 
 ### Phase 3: Auto-Rule Generation
+
 - `generate_skillbook_watch_rules` command
 - `skillbook_autowatch` settings block
 - Merge auto-rules into watch_rules with `source` tag
 
 ### Phase 4: UI
+
 - Config panel in WatchwordsView
 - Skill picker, auto-rule indicators, regenerate action
 
 ### Phase 5: Reactive Updates
+
 - Re-generate on new character import or CDN update
 - Toast notification on regeneration
 

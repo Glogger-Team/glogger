@@ -2,7 +2,7 @@
 
 ## Overview
 
-A CDN-driven database of ALL storage vault locations in the game (~92 vaults), showing what the player has stored, vault capacity, and unlock progress. Combines CDN vault metadata with player-specific storage, favor, and attribute data. Tracks vault contents live via Player.log events and seeds from Storage reports.
+A CDN-driven database of ALL storage vault locations in the game (~92 vaults), showing what the player has stored, vault capacity, and unlock progress. Combines CDN vault metadata with player-specific storage, favor, and attribute data. Vault contents are snapshot-only, replaced by Character report imports (no live storage events).
 
 ## Architecture
 
@@ -84,7 +84,7 @@ Vaults use different systems for determining available slots:
 
 ## Data Flow
 
-### Live Events
+### Report Import Flow
 
 ```text
 Character report → character_commands import → game_state_storage (snapshot replace, vault_key)
@@ -127,8 +127,8 @@ CREATE TABLE game_state_storage (
 ```
 
 - **`vault_key`** — maps to `storagevaults.json` keys (e.g., `"NPC_Joe"`)
-- **`source`** — `'log'` (from live events) or `'snapshot'` (from a Storage export)
-- **`instance_id`** — real IDs from log events; synthetic negative IDs (`-(i+1)`) from reports
+- **`source`** — `'snapshot'` for all current rows (from a Character/Storage report import); the column's historical `'log'` default is unused because the live Player.log pipeline is retired
+- **`instance_id`** — synthetic negative IDs (`-(i+1)`) from report import
 
 ## Storage Persistence
 
@@ -148,6 +148,6 @@ There are no live storage events: `StorageDeposit`, `StorageWithdrawal`, and `Ch
 | Data | Source |
 |------|--------|
 | Vault definitions (~92 vaults) | CDN `storagevaults.json` via `get_storage_vault_metadata()` |
-| Stored items | `game_state_storage` table (seeded by import, updated by live events) |
+| Stored items | `game_state_storage` table (replaced by Character report import) |
 | Favor tiers | `game_state_favor` table (from character reports and log events) |
 | Attributes | `game_state_attributes` table |

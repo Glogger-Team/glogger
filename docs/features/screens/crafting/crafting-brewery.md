@@ -48,6 +48,7 @@ Players with existing spreadsheets can import discoveries via CSV. The format is
 **Required columns:** `recipe_name` + at least one `ingredient` column (ingredient1..ingredient4).
 
 **Effect columns** (at least one recommended):
+
 - `effect_desc` — the actual buff text, e.g., "Orcs gain +38 Max Power" or "Archery Base Damage % +20%". Numbers are stripped for matching, so the exact values don't need to be precise. Multiple effects separated by " / " are supported. This is the most natural format for players who recorded tooltip text.
 - `effect_name` — the drink's prefix/suffix, e.g., "Partier's" or "of Elfinity". Resolved to TSysPower via CDN prefix/suffix lookup.
 
@@ -55,7 +56,7 @@ Players with existing spreadsheets can import discoveries via CSV. The format is
 
 Ingredient names are resolved case-insensitively against CDN item data. Recipe names are matched against CDN recipe names, internal names, and with parenthetical suffixes stripped (e.g., "Dwarven Stout" matches "Dwarven Stout (One Glass)"). If effect cannot be resolved, it's stored as `power="unknown"` — the combo is still recorded.
 
-```
+```csv
 recipe_name,ingredient1,ingredient2,ingredient3,ingredient4,effect_desc
 Dwarven Stout,Corn,Green Apple,Groxmax Powder,Cinnamon,Rakshasa gain +38 Max Power
 Dwarven Stout,Corn,Pear,Groxmax Powder,Cinnamon,Rakshasa earn +11.8% Combat XP
@@ -79,6 +80,7 @@ Three-pane PaneLayout (`screen-key: "crafting-brewery"`):
 Shows one of three views depending on selection state:
 
 **Recipe Detail** (when a recipe is selected in the left pane):
+
 - Header with name, level, XP, action type
 - Fixed ingredients with owned counts
 - Variable ingredient slots with keyword tag, valid items (via `ItemInline`), and owned counts `(×N)` in green
@@ -87,6 +89,7 @@ Shows one of three views depending on selection state:
 - "Try Next" suggestions: untried ingredient combos prioritized by availability, session-randomized within tiers
 
 **Effect Results** (when an effect is selected in the right pane):
+
 - Effect header with resolved buff descriptions and required skill
 - All recipe/ingredient combos that produce this effect, sorted by availability then tier
 - Each card shows ingredients with availability dots + owned counts, plus fixed ingredients
@@ -167,5 +170,5 @@ The brewery store exposes `onInventoryImported(character)` which is called from 
 Remaining phases from the brewing plan (`docs/plans/brewing-helper.md`):
 
 - **Aging tracker** (Phase 5) — track wine use-count aging and liquor aged/un-aged transitions across Storage reports over time
-- **Live brew tracking** (Phase 6) — detect active brewing sessions from Player.log events (XP gains, recipe completions)
+- **Live brew tracking** (Phase 6) — blocked: the Player.log stream went dark in the 10/21 client update; only pursue if a chat-carried brewing signal is confirmed (see the plan's Phase 6 tasks)
 - **Brew session summary** (Phase 7) — session view showing brews completed, XP earned, new discoveries during a session

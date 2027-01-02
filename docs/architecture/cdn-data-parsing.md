@@ -140,7 +140,7 @@ Use `Option<T>` for fields with < 100% coverage. Use bare `Vec<T>` (defaulting t
 
 ## CDN File Field Reference
 
-Complete field inventory for all 27 CDN JSON files. Coverage indicates what percentage of entries contain the field.
+Complete field inventory for all 28 CDN JSON files. Coverage indicates what percentage of entries contain the field.
 
 ### abilities.json
 
