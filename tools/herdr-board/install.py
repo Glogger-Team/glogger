@@ -28,6 +28,7 @@ import contextlib
 import io
 import json
 import os
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -55,6 +56,15 @@ def target_path(config: Path, mod: str, name: str) -> Path:
     return config / "mods" / mod / name
 
 
+def _discard(path: Path) -> None:
+    """Remove a staged temp file, clearing Windows' read-only attribute first."""
+    if os.name == "nt":
+        with contextlib.suppress(OSError):
+            os.chmod(path, stat.S_IWRITE)
+    with contextlib.suppress(OSError):
+        path.unlink()
+
+
 def _stage_atomic(target: Path, data: bytes) -> Path:
     """Write data to a temp file beside target and return the temp path."""
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -71,10 +81,19 @@ def _stage_atomic(target: Path, data: bytes) -> Path:
             raise
         with handle:
             handle.write(data)
+        # mkstemp creates 0600; preserve an existing target's mode or fall
+        # back to the umask-respecting 0666 default before the atomic replace.
+        try:
+            mode = stat.S_IMODE(target.stat().st_mode)
+        except OSError:
+            current_umask = os.umask(0)
+            os.umask(current_umask)
+            mode = 0o666 & ~current_umask
+        with contextlib.suppress(OSError):
+            os.chmod(tmp, mode)
         return tmp
     except BaseException:
-        with contextlib.suppress(OSError):
-            tmp.unlink()
+        _discard(tmp)
         raise
 
 
@@ -83,8 +102,7 @@ def _atomic_write(target: Path, data: bytes) -> None:
     try:
         os.replace(tmp, target)
     except BaseException:
-        with contextlib.suppress(OSError):
-            tmp.unlink()
+        _discard(tmp)
         raise
 
 
@@ -127,8 +145,7 @@ def sync_mods(
             staged.append((label, tmp, target))
         if errors:
             for _, tmp, _ in staged:
-                with contextlib.suppress(OSError):
-                    tmp.unlink()
+                _discard(tmp)
             return [], same, errors
         written: list[str] = []
         for index, (label, tmp, target) in enumerate(staged):
@@ -137,17 +154,14 @@ def sync_mods(
                 written.append(label)
             except OSError as exc:
                 errors.append(f"{label}: write failed ({exc})")
-                with contextlib.suppress(OSError):
-                    tmp.unlink()
+                _discard(tmp)
                 for _, rest_tmp, _ in staged[index + 1 :]:
-                    with contextlib.suppress(OSError):
-                        rest_tmp.unlink()
+                    _discard(rest_tmp)
                 break
         return written, same, errors
     except BaseException:
         for _, tmp, _ in staged:
-            with contextlib.suppress(OSError):
-                tmp.unlink()
+            _discard(tmp)
         raise
 
 
@@ -279,6 +293,43 @@ def self_test() -> int:
             )
         changed, same, _mod_errors = sync_mods(config)
         check("second sync is a no-op", not changed and len(same) == 6)
+        if os.name != "nt":
+            existing = target_path(config, MODS[0], "main.js")
+            existing.chmod(0o640)
+            _atomic_write(existing, b"mode-preserve\n")
+            check(
+                "atomic write preserves existing target mode",
+                stat.S_IMODE(existing.stat().st_mode) == 0o640,
+            )
+            fresh = config / "fresh-mode.txt"
+            _atomic_write(fresh, b"fresh\n")
+            current_umask = os.umask(0)
+            os.umask(current_umask)
+            check(
+                "atomic write new file respects umask (not mkstemp 0600)",
+                stat.S_IMODE(fresh.stat().st_mode) == (0o666 & ~current_umask),
+            )
+        readonly = config / "readonly-target.txt"
+        readonly.write_text("old\n", encoding="utf-8")
+        readonly.chmod(0o444)
+        try:
+            try:
+                _atomic_write(readonly, b"new\n")
+            except OSError:
+                pass
+        finally:
+            with contextlib.suppress(OSError):
+                readonly.chmod(stat.S_IWRITE)
+        check(
+            "read-only target leaves no staged temp files",
+            not [
+                p
+                for p in config.iterdir()
+                if p.name.startswith(".readonly-target.txt.")
+            ],
+        )
+        with contextlib.suppress(OSError):
+            readonly.unlink()
         target_path(config, MODS[0], "main.js").write_text("drift", encoding="utf-8")
         drift, _, _ = sync_mods(config, check=True)
         check(
