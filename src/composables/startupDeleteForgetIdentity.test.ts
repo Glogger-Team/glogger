@@ -248,6 +248,50 @@ describe("startupStore delete failure timer cleanup", () => {
     }
   });
 
+  it("does not forget the timer cache when delete fails before commit", async () => {
+    installWindow();
+    setActivePinia(createPinia());
+    const settings = useSettingsStore();
+    settings.installFromBackend(
+      makeBackend({
+        active_character_name: "Alice",
+        active_server_name: "Dreva",
+      }),
+    );
+    invokeHandler = async (cmd) => {
+      if (cmd === "get_user_timers") return [];
+      if (cmd === "delete_character") throw new Error("pre-commit boom");
+      return null;
+    };
+    const startup = useStartupStore();
+    const timerStore = useTimerStore();
+    let forgetCalls = 0;
+    const forgetIdentity = timerStore.forgetIdentity;
+    timerStore.forgetIdentity = (
+      ...args: Parameters<typeof forgetIdentity>
+    ) => {
+      forgetCalls++;
+      return forgetIdentity(...args);
+    };
+    try {
+      await flush();
+      seedStaleTimer("1");
+      const result = await startup.deleteCharacter("Alice", "Dreva");
+      assert.equal(result.committed, false);
+      assert.match(result.message ?? "", /pre-commit boom/);
+      assert.equal(forgetCalls, 0, "pre-commit failure must not forget timers");
+      assert.notEqual(
+        storage.get(aliceCacheKey()),
+        undefined,
+        "pre-commit failure must not clear the timer cache",
+      );
+      assert.equal(startup.identityTransition.phase, "retryable-failure");
+    } finally {
+      timerStore.forgetIdentity = forgetIdentity;
+      timerStore.stopTicking();
+    }
+  });
+
   it("forgets the deleted identity's timer cache when a committed delete retry fails", async () => {
     installWindow();
     setActivePinia(createPinia());
