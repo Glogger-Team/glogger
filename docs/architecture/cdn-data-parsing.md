@@ -144,7 +144,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### abilities.json
 
-- **Entries:** 5,877 | **Key format:** ID (`Ability_1234`) | **Total fields:** 72
+- **Entries:** 6,003 | **Key format:** ID (`Ability_1234`) | **Total fields:** 75
 - **Parser:** [`abilities.rs`](../../src-tauri/src/game_data/abilities.rs) | **DB table:** `abilities`
 
 | Field | Type | Coverage | Typed? |
@@ -226,7 +226,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### items.json
 
-- **Entries:** 10,714 | **Key format:** ID (`Item_1234`) | **Total fields:** 45
+- **Entries:** 11,600 | **Key format:** ID (`Item_1234`) | **Total fields:** 48
 - **Parser:** [`items.rs`](../../src-tauri/src/game_data/items.rs) | **DB table:** `items`
 
 | Field | Type | Coverage | Typed? |
@@ -279,7 +279,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### skills.json
 
-- **Entries:** 182 | **Key format:** String (skill name) | **Total fields:** 29
+- **Entries:** 189 | **Key format:** String (skill name) | **Total fields:** 30
 - **Parser:** [`skills.rs`](../../src-tauri/src/game_data/skills.rs) | **DB table:** `skills`
 
 | Field | Type | Coverage | Typed? |
@@ -316,7 +316,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### recipes.json
 
-- **Entries:** 4,424 | **Key format:** ID (`Recipe_1234`) | **Total fields:** 42
+- **Entries:** 5,152 | **Key format:** ID (`Recipe_1234`) | **Total fields:** 44
 - **Parser:** [`recipes.rs`](../../src-tauri/src/game_data/recipes.rs) | **DB table:** `recipes`
 
 | Field | Type | Coverage | Typed? |
@@ -366,7 +366,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### npcs.json
 
-- **Entries:** 337 | **Key format:** String (NPC key) | **Total fields:** 8
+- **Entries:** 345 | **Key format:** String (NPC key) | **Total fields:** 8
 - **Parser:** [`npcs.rs`](../../src-tauri/src/game_data/npcs.rs) | **DB table:** `npcs`
 
 | Field | Type | Coverage | Typed? |
@@ -382,7 +382,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### effects.json
 
-- **Entries:** 23,056 | **Key format:** ID (`Effect_1234`) | **Total fields:** 11
+- **Entries:** 23,471 | **Key format:** ID (`Effect_1234`) | **Total fields:** 11
 - **Parser:** [`effects.rs`](../../src-tauri/src/game_data/effects.rs) | **DB table:** none (in-memory only)
 - **Status:** Raw pass-through (`raw: Value`)
 
@@ -402,7 +402,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### xptables.json
 
-- **Entries:** 53 | **Key format:** ID (`Level_1`) | **Total fields:** 2
+- **Entries:** 58 | **Key format:** ID (`Level_1`) | **Total fields:** 2
 - **Parser:** [`xp_tables.rs`](../../src-tauri/src/game_data/xp_tables.rs) | **DB table:** `xp_tables`
 
 | Field | Type | Coverage | Typed? |
@@ -412,7 +412,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### tsysclientinfo.json
 
-- **Entries:** 1,946 | **Key format:** String | **Total fields:** 8
+- **Entries:** 1,952 | **Key format:** String | **Total fields:** 8
 - **Parser:** [`tsys.rs`](../../src-tauri/src/game_data/tsys.rs) | **DB table:** `tsys_client_info`
 
 | Field | Type | Coverage | Typed? |
@@ -434,7 +434,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### itemuses.json
 
-- **Entries:** 1,121 | **Key format:** String | **Total fields:** 1
+- **Entries:** 1,324 | **Key format:** String | **Total fields:** 1
 - **Parser:** [`item_uses.rs`](../../src-tauri/src/game_data/item_uses.rs) | **DB table:** `item_uses`
 
 | Field | Type | Coverage | Typed? |
@@ -454,13 +454,13 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### quests.json
 
-- **Entries:** 2,969 | **Key format:** String | **Total fields:** 45
+- **Entries:** 3,145 | **Key format:** String | **Total fields:** 45
 - **Parser:** [`quests.rs`](../../src-tauri/src/game_data/quests.rs) | **DB table:** `quests`
 - **Status:** Raw pass-through (`raw: Value`), persisted as `raw_data TEXT`
 
 ### attributes.json
 
-- **Entries:** 2,121 | **Key format:** String | **Total fields:** 7
+- **Entries:** 2,234 | **Key format:** String | **Total fields:** 7
 - **Parser:** [`attributes.rs`](../../src-tauri/src/game_data/attributes.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
@@ -476,13 +476,13 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### storagevaults.json
 
-- **Entries:** 92 | **Key format:** String | **Total fields:** 15
+- **Entries:** 93 | **Key format:** String | **Total fields:** 16
 - **Parser:** [`storage_vaults.rs`](../../src-tauri/src/game_data/storage_vaults.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
 ### playertitles.json
 
-- **Entries:** 677 | **Key format:** ID (`Title_1234`) | **Total fields:** 5
+- **Entries:** 718 | **Key format:** ID (`Title_1234`) | **Total fields:** 5
 - **Parser:** [`player_titles.rs`](../../src-tauri/src/game_data/player_titles.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
@@ -496,13 +496,13 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### ai.json
 
-- **Entries:** 441 | **Key format:** String | **Total fields:** 12
+- **Entries:** 466 | **Key format:** String | **Total fields:** 14
 - **Parser:** [`ai.rs`](../../src-tauri/src/game_data/ai.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
 ### advancementtables.json
 
-- **Entries:** 440 | **Key format:** String | **Total fields:** 250 (Level_01 through Level_250)
+- **Entries:** 592 | **Key format:** String | **Total fields:** 251 (Level_01 through Level_250)
 - **Parser:** [`advancement_tables.rs`](../../src-tauri/src/game_data/advancement_tables.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
@@ -528,6 +528,6 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### landmarks.json
 
-- **Entries:** 36 | **Structure:** map of arrays
+- **Entries:** 37 | **Structure:** map of arrays
 - **Parser:** [`landmarks.rs`](../../src-tauri/src/game_data/landmarks.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through

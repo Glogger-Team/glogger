@@ -1,30 +1,30 @@
 {
   "abilities.json": {
     "status": "GAPS FOUND",
-    "total_entries": 5877,
-    "total_cdn_fields": 72,
-    "parsed_fields_detected": 7,
+    "total_entries": 6003,
+    "total_cdn_fields": 75,
+    "parsed_fields_detected": 10,
     "missing_count": 65,
     "likely_truly_missing": 65,
     "missing_fields": {
       "AbilityGroup": {
-        "count": 214,
-        "pct": 3.6,
+        "count": 227,
+        "pct": 3.8,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "AbilityGroupName": {
-        "count": 141,
-        "pct": 2.4,
+        "count": 154,
+        "pct": 2.6,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "AmmoConsumeChance": {
-        "count": 95,
+        "count": 96,
         "pct": 1.6,
         "types": [
           "integer",
@@ -33,7 +33,7 @@
         "likely_missing": true
       },
       "AmmoDescription": {
-        "count": 613,
+        "count": 622,
         "pct": 10.4,
         "types": [
           "string"
@@ -41,7 +41,7 @@
         "likely_missing": true
       },
       "AmmoKeywords": {
-        "count": 613,
+        "count": 622,
         "pct": 10.4,
         "types": [
           "array<object>"
@@ -49,8 +49,8 @@
         "likely_missing": true
       },
       "AmmoStickChance": {
-        "count": 267,
-        "pct": 4.5,
+        "count": 281,
+        "pct": 4.7,
         "types": [
           "integer",
           "number"
@@ -58,7 +58,7 @@
         "likely_missing": true
       },
       "Animation": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "string"
@@ -82,8 +82,8 @@
         "likely_missing": true
       },
       "AttributesThatDeltaCritChance": {
-        "count": 50,
-        "pct": 0.9,
+        "count": 104,
+        "pct": 1.7,
         "types": [
           "array<string>"
         ],
@@ -98,15 +98,15 @@
         "likely_missing": true
       },
       "AttributesThatDeltaPowerCost": {
-        "count": 4430,
-        "pct": 75.4,
+        "count": 4504,
+        "pct": 75.0,
         "types": [
           "array<string>"
         ],
         "likely_missing": true
       },
       "AttributesThatDeltaResetTime": {
-        "count": 5753,
+        "count": 5878,
         "pct": 97.9,
         "types": [
           "array<string>"
@@ -114,8 +114,8 @@
         "likely_missing": true
       },
       "AttributesThatDeltaWorksWhileStunned": {
-        "count": 65,
-        "pct": 1.1,
+        "count": 404,
+        "pct": 6.7,
         "types": [
           "array<string>"
         ],
@@ -130,16 +130,16 @@
         "likely_missing": true
       },
       "AttributesThatModPowerCost": {
-        "count": 4041,
-        "pct": 68.8,
+        "count": 4059,
+        "pct": 67.6,
         "types": [
           "array<string>"
         ],
         "likely_missing": true
       },
       "CanBeOnSidebar": {
-        "count": 460,
-        "pct": 7.8,
+        "count": 519,
+        "pct": 8.6,
         "types": [
           "boolean"
         ],
@@ -147,7 +147,7 @@
       },
       "CanSuppressMonsterShout": {
         "count": 303,
-        "pct": 5.2,
+        "pct": 5.0,
         "types": [
           "boolean"
         ],
@@ -155,15 +155,15 @@
       },
       "CanTargetUntargetableEnemies": {
         "count": 9,
-        "pct": 0.2,
+        "pct": 0.1,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "CausesOfDeath": {
-        "count": 5380,
-        "pct": 91.5,
+        "count": 5482,
+        "pct": 91.3,
         "types": [
           "array<string>"
         ],
@@ -171,14 +171,14 @@
       },
       "CombatRefreshBaseAmount": {
         "count": 379,
-        "pct": 6.4,
+        "pct": 6.3,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "ConditionalKeywords": {
-        "count": 922,
+        "count": 941,
         "pct": 15.7,
         "types": [
           "array<object>"
@@ -194,7 +194,7 @@
         "likely_missing": true
       },
       "DamageType": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "string"
@@ -202,15 +202,15 @@
         "likely_missing": true
       },
       "DelayLoopIsAbortedIfAttacked": {
-        "count": 129,
-        "pct": 2.2,
+        "count": 127,
+        "pct": 2.1,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "DelayLoopIsOnlyUsedInCombat": {
-        "count": 39,
+        "count": 45,
         "pct": 0.7,
         "types": [
           "boolean"
@@ -218,23 +218,23 @@
         "likely_missing": true
       },
       "DelayLoopMessage": {
-        "count": 151,
-        "pct": 2.6,
+        "count": 149,
+        "pct": 2.5,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "DelayLoopTime": {
-        "count": 162,
-        "pct": 2.8,
+        "count": 160,
+        "pct": 2.7,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "EffectKeywordReqErrorMessage": {
-        "count": 3,
+        "count": 9,
         "pct": 0.1,
         "types": [
           "string"
@@ -242,7 +242,7 @@
         "likely_missing": true
       },
       "EffectKeywordReqs": {
-        "count": 3,
+        "count": 9,
         "pct": 0.1,
         "types": [
           "array<string>"
@@ -250,8 +250,8 @@
         "likely_missing": true
       },
       "EffectKeywordsIndicatingEnabled": {
-        "count": 119,
-        "pct": 2.0,
+        "count": 126,
+        "pct": 2.1,
         "types": [
           "array<string>"
         ],
@@ -274,15 +274,15 @@
         "likely_missing": true
       },
       "InternalAbility": {
-        "count": 244,
-        "pct": 4.2,
+        "count": 245,
+        "pct": 4.1,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "InternalName": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "string"
@@ -290,7 +290,7 @@
         "likely_missing": true
       },
       "InventoryKeywordReqErrorMessage": {
-        "count": 13,
+        "count": 14,
         "pct": 0.2,
         "types": [
           "string"
@@ -298,7 +298,7 @@
         "likely_missing": true
       },
       "InventoryKeywordReqs": {
-        "count": 13,
+        "count": 14,
         "pct": 0.2,
         "types": [
           "array<string>"
@@ -306,87 +306,87 @@
         "likely_missing": true
       },
       "IsCosmeticPet": {
-        "count": 42,
-        "pct": 0.7,
+        "count": 64,
+        "pct": 1.1,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "IsHarmless": {
-        "count": 1894,
-        "pct": 32.2,
+        "count": 1958,
+        "pct": 32.6,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "IsTimerResetWhenDisabling": {
-        "count": 16,
-        "pct": 0.3,
+        "count": 22,
+        "pct": 0.4,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "ItemKeywordReqErrorMessage": {
-        "count": 2294,
-        "pct": 39.0,
+        "count": 2307,
+        "pct": 38.4,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "ItemKeywordReqs": {
-        "count": 3602,
-        "pct": 61.3,
+        "count": 3621,
+        "pct": 60.3,
         "types": [
           "array<string>"
         ],
         "likely_missing": true
       },
       "PetTypeTagReq": {
-        "count": 216,
-        "pct": 3.7,
+        "count": 218,
+        "pct": 3.6,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "PetTypeTagReqMax": {
-        "count": 216,
-        "pct": 3.7,
+        "count": 218,
+        "pct": 3.6,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "Prerequisite": {
-        "count": 3692,
-        "pct": 62.8,
+        "count": 3708,
+        "pct": 61.8,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "Projectile": {
-        "count": 1036,
-        "pct": 17.6,
+        "count": 1053,
+        "pct": 17.5,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "Rank": {
-        "count": 128,
-        "pct": 2.2,
+        "count": 129,
+        "pct": 2.1,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "ResetTime": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "integer",
@@ -395,32 +395,32 @@
         "likely_missing": true
       },
       "SelfParticle": {
-        "count": 478,
-        "pct": 8.1,
+        "count": 480,
+        "pct": 8.0,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "SelfPreParticle": {
-        "count": 342,
-        "pct": 5.8,
+        "count": 343,
+        "pct": 5.7,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "SharesResetTimerWith": {
-        "count": 3902,
-        "pct": 66.4,
+        "count": 3924,
+        "pct": 65.4,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "SpecialCasterRequirements": {
-        "count": 503,
-        "pct": 8.6,
+        "count": 507,
+        "pct": 8.4,
         "types": [
           "array<object>",
           "object"
@@ -429,15 +429,15 @@
       },
       "SpecialCasterRequirementsErrorMessage": {
         "count": 369,
-        "pct": 6.3,
+        "pct": 6.1,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "SpecialInfo": {
-        "count": 1997,
-        "pct": 34.0,
+        "count": 2051,
+        "pct": 34.2,
         "types": [
           "string"
         ],
@@ -452,7 +452,7 @@
         "likely_missing": true
       },
       "Target": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "string"
@@ -468,8 +468,8 @@
         "likely_missing": true
       },
       "TargetParticle": {
-        "count": 3646,
-        "pct": 62.0,
+        "count": 3700,
+        "pct": 61.6,
         "types": [
           "string"
         ],
@@ -484,40 +484,40 @@
         "likely_missing": true
       },
       "UpgradeOf": {
-        "count": 3893,
-        "pct": 66.2,
+        "count": 3919,
+        "pct": 65.3,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "WorksInCombat": {
-        "count": 141,
-        "pct": 2.4,
+        "count": 164,
+        "pct": 2.7,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "WorksUnderwater": {
-        "count": 1366,
-        "pct": 23.2,
+        "count": 1210,
+        "pct": 20.2,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "WorksWhileFalling": {
-        "count": 1025,
-        "pct": 17.4,
+        "count": 1060,
+        "pct": 17.7,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "WorksWhileMounted": {
-        "count": 14,
-        "pct": 0.2,
+        "count": 20,
+        "pct": 0.3,
         "types": [
           "boolean"
         ],
@@ -525,7 +525,7 @@
       },
       "WorksWhileStunned": {
         "count": 62,
-        "pct": 1.1,
+        "pct": 1.0,
         "types": [
           "boolean"
         ],
@@ -562,2007 +562,2007 @@
   },
   "advancementtables.json": {
     "status": "GAPS FOUND",
-    "total_entries": 440,
-    "total_cdn_fields": 250,
-    "parsed_fields_detected": 0,
+    "total_entries": 592,
+    "total_cdn_fields": 251,
+    "parsed_fields_detected": 1,
     "missing_count": 250,
     "likely_truly_missing": 250,
     "missing_fields": {
       "Level_01": {
-        "count": 390,
-        "pct": 88.6,
+        "count": 541,
+        "pct": 91.4,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_02": {
-        "count": 186,
-        "pct": 42.3,
+        "count": 326,
+        "pct": 55.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_03": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 318,
+        "pct": 53.7,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_04": {
-        "count": 193,
-        "pct": 43.9,
+        "count": 333,
+        "pct": 56.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_05": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 334,
+        "pct": 56.4,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_06": {
-        "count": 184,
-        "pct": 41.8,
+        "count": 324,
+        "pct": 54.7,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_07": {
-        "count": 198,
-        "pct": 45.0,
+        "count": 338,
+        "pct": 57.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_08": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 318,
+        "pct": 53.7,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_09": {
-        "count": 179,
-        "pct": 40.7,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_10": {
-        "count": 223,
-        "pct": 50.7,
+        "count": 363,
+        "pct": 61.3,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_100": {
-        "count": 211,
-        "pct": 48.0,
+        "count": 332,
+        "pct": 56.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_101": {
-        "count": 163,
-        "pct": 37.0,
+        "count": 282,
+        "pct": 47.6,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_102": {
-        "count": 138,
-        "pct": 31.4,
+        "count": 257,
+        "pct": 43.4,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_103": {
-        "count": 154,
-        "pct": 35.0,
+        "count": 273,
+        "pct": 46.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_104": {
-        "count": 135,
-        "pct": 30.7,
+        "count": 254,
+        "pct": 42.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_105": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 275,
+        "pct": 46.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_106": {
-        "count": 154,
-        "pct": 35.0,
+        "count": 273,
+        "pct": 46.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_107": {
-        "count": 136,
-        "pct": 30.9,
+        "count": 255,
+        "pct": 43.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_108": {
-        "count": 153,
-        "pct": 34.8,
+        "count": 272,
+        "pct": 45.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_109": {
-        "count": 154,
-        "pct": 35.0,
+        "count": 273,
+        "pct": 46.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_11": {
-        "count": 174,
-        "pct": 39.5,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_110": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 275,
+        "pct": 46.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_111": {
-        "count": 136,
-        "pct": 30.9,
+        "count": 255,
+        "pct": 43.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_112": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 274,
+        "pct": 46.3,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_113": {
-        "count": 154,
-        "pct": 35.0,
+        "count": 273,
+        "pct": 46.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_114": {
-        "count": 135,
-        "pct": 30.7,
+        "count": 254,
+        "pct": 42.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_115": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 275,
+        "pct": 46.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_116": {
-        "count": 137,
-        "pct": 31.1,
+        "count": 256,
+        "pct": 43.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_117": {
-        "count": 153,
-        "pct": 34.8,
+        "count": 272,
+        "pct": 45.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_118": {
-        "count": 153,
-        "pct": 34.8,
+        "count": 272,
+        "pct": 45.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_119": {
-        "count": 137,
-        "pct": 31.1,
+        "count": 256,
+        "pct": 43.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_12": {
-        "count": 201,
-        "pct": 45.7,
+        "count": 341,
+        "pct": 57.6,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_120": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 275,
+        "pct": 46.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_121": {
-        "count": 136,
-        "pct": 30.9,
+        "count": 255,
+        "pct": 43.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_122": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 274,
+        "pct": 46.3,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_123": {
-        "count": 137,
-        "pct": 31.1,
+        "count": 256,
+        "pct": 43.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_124": {
-        "count": 152,
-        "pct": 34.5,
+        "count": 271,
+        "pct": 45.8,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_125": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 275,
+        "pct": 46.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_126": {
-        "count": 105,
-        "pct": 23.9,
+        "count": 224,
+        "pct": 37.8,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_127": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_128": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_129": {
-        "count": 105,
-        "pct": 23.9,
+        "count": 224,
+        "pct": 37.8,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_13": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_130": {
-        "count": 123,
-        "pct": 28.0,
+        "count": 242,
+        "pct": 40.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_131": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_132": {
-        "count": 106,
-        "pct": 24.1,
+        "count": 225,
+        "pct": 38.0,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_133": {
-        "count": 122,
-        "pct": 27.7,
+        "count": 241,
+        "pct": 40.7,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_134": {
-        "count": 120,
-        "pct": 27.3,
+        "count": 239,
+        "pct": 40.4,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_135": {
-        "count": 123,
-        "pct": 28.0,
+        "count": 242,
+        "pct": 40.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_136": {
-        "count": 105,
-        "pct": 23.9,
+        "count": 224,
+        "pct": 37.8,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_137": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_138": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_139": {
-        "count": 105,
-        "pct": 23.9,
+        "count": 224,
+        "pct": 37.8,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_14": {
-        "count": 193,
-        "pct": 43.9,
+        "count": 333,
+        "pct": 56.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_140": {
-        "count": 123,
-        "pct": 28.0,
+        "count": 242,
+        "pct": 40.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_141": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_142": {
-        "count": 123,
-        "pct": 28.0,
+        "count": 242,
+        "pct": 40.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_143": {
-        "count": 122,
-        "pct": 27.7,
+        "count": 241,
+        "pct": 40.7,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_144": {
-        "count": 103,
-        "pct": 23.4,
+        "count": 222,
+        "pct": 37.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_145": {
-        "count": 123,
-        "pct": 28.0,
+        "count": 242,
+        "pct": 40.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_146": {
-        "count": 105,
-        "pct": 23.9,
+        "count": 224,
+        "pct": 37.8,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_147": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_148": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_149": {
-        "count": 105,
-        "pct": 23.9,
+        "count": 224,
+        "pct": 37.8,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_15": {
-        "count": 217,
-        "pct": 49.3,
+        "count": 358,
+        "pct": 60.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_150": {
-        "count": 123,
-        "pct": 28.0,
+        "count": 242,
+        "pct": 40.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_151": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_152": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_153": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_154": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_155": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_156": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_157": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_158": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_159": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_16": {
-        "count": 177,
-        "pct": 40.2,
+        "count": 317,
+        "pct": 53.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_160": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_161": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_162": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_163": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_164": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_165": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_166": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_167": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_168": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_169": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_17": {
-        "count": 179,
-        "pct": 40.7,
+        "count": 320,
+        "pct": 54.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_170": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_171": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_172": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_173": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_174": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_175": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_176": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_177": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_178": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_179": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_18": {
-        "count": 183,
-        "pct": 41.6,
+        "count": 323,
+        "pct": 54.6,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_180": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_181": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_182": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_183": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_184": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_185": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_186": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_187": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_188": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_189": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_19": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_190": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_191": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_192": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_193": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_194": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_195": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_196": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_197": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_198": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_199": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_20": {
-        "count": 225,
-        "pct": 51.1,
+        "count": 365,
+        "pct": 61.7,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_200": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_201": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_202": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_203": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_204": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_205": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_206": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_207": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_208": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_209": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_21": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_210": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_211": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_212": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_213": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_214": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_215": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_216": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_217": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_218": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_219": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_22": {
-        "count": 177,
-        "pct": 40.2,
+        "count": 317,
+        "pct": 53.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_220": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_221": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_222": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_223": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_224": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_225": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_226": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_227": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_228": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_229": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_23": {
-        "count": 191,
-        "pct": 43.4,
+        "count": 332,
+        "pct": 56.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_230": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_231": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_232": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_233": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_234": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_235": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_236": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_237": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_238": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_239": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_24": {
-        "count": 183,
-        "pct": 41.6,
+        "count": 323,
+        "pct": 54.6,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_240": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_241": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_242": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_243": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_244": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_245": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_246": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_247": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_248": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_249": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_25": {
-        "count": 218,
-        "pct": 49.5,
+        "count": 359,
+        "pct": 60.6,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_250": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_26": {
-        "count": 176,
-        "pct": 40.0,
+        "count": 312,
+        "pct": 52.7,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_27": {
-        "count": 198,
-        "pct": 45.0,
+        "count": 335,
+        "pct": 56.6,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_28": {
-        "count": 180,
-        "pct": 40.9,
+        "count": 316,
+        "pct": 53.4,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_29": {
-        "count": 176,
-        "pct": 40.0,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_30": {
-        "count": 225,
-        "pct": 51.1,
+        "count": 361,
+        "pct": 61.0,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_31": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_32": {
-        "count": 180,
-        "pct": 40.9,
+        "count": 316,
+        "pct": 53.4,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_33": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_34": {
-        "count": 177,
-        "pct": 40.2,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_35": {
-        "count": 221,
-        "pct": 50.2,
+        "count": 358,
+        "pct": 60.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_36": {
-        "count": 185,
-        "pct": 42.0,
+        "count": 321,
+        "pct": 54.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_37": {
-        "count": 197,
-        "pct": 44.8,
+        "count": 334,
+        "pct": 56.4,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_38": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 314,
+        "pct": 53.0,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_39": {
-        "count": 179,
-        "pct": 40.7,
+        "count": 316,
+        "pct": 53.4,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_40": {
-        "count": 226,
-        "pct": 51.4,
+        "count": 362,
+        "pct": 61.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_41": {
-        "count": 181,
-        "pct": 41.1,
+        "count": 318,
+        "pct": 53.7,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_42": {
-        "count": 204,
-        "pct": 46.4,
+        "count": 340,
+        "pct": 57.4,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_43": {
-        "count": 179,
-        "pct": 40.7,
+        "count": 316,
+        "pct": 53.4,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_44": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 314,
+        "pct": 53.0,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_45": {
-        "count": 220,
-        "pct": 50.0,
+        "count": 357,
+        "pct": 60.3,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_46": {
-        "count": 175,
-        "pct": 39.8,
+        "count": 311,
+        "pct": 52.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_47": {
-        "count": 198,
-        "pct": 45.0,
+        "count": 335,
+        "pct": 56.6,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_48": {
-        "count": 185,
-        "pct": 42.0,
+        "count": 321,
+        "pct": 54.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_49": {
-        "count": 182,
-        "pct": 41.4,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_50": {
-        "count": 228,
-        "pct": 51.8,
+        "count": 365,
+        "pct": 61.7,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_51": {
-        "count": 199,
-        "pct": 45.2,
+        "count": 320,
+        "pct": 54.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_52": {
-        "count": 176,
-        "pct": 40.0,
+        "count": 296,
+        "pct": 50.0,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_53": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_54": {
-        "count": 184,
-        "pct": 41.8,
+        "count": 304,
+        "pct": 51.4,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_55": {
-        "count": 217,
-        "pct": 49.3,
+        "count": 339,
+        "pct": 57.3,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_56": {
-        "count": 196,
-        "pct": 44.5,
+        "count": 316,
+        "pct": 53.4,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_57": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 298,
+        "pct": 50.3,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_58": {
-        "count": 193,
-        "pct": 43.9,
+        "count": 312,
+        "pct": 52.7,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_59": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 314,
+        "pct": 53.0,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_60": {
-        "count": 217,
-        "pct": 49.3,
+        "count": 337,
+        "pct": 56.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_61": {
-        "count": 181,
-        "pct": 41.1,
+        "count": 301,
+        "pct": 50.8,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_62": {
-        "count": 192,
-        "pct": 43.6,
+        "count": 311,
+        "pct": 52.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_63": {
-        "count": 193,
-        "pct": 43.9,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_64": {
-        "count": 180,
-        "pct": 40.9,
+        "count": 299,
+        "pct": 50.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_65": {
-        "count": 214,
-        "pct": 48.6,
+        "count": 335,
+        "pct": 56.6,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_66": {
-        "count": 184,
-        "pct": 41.8,
+        "count": 303,
+        "pct": 51.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_67": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 314,
+        "pct": 53.0,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_68": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_69": {
-        "count": 179,
-        "pct": 40.7,
+        "count": 299,
+        "pct": 50.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_70": {
-        "count": 216,
-        "pct": 49.1,
+        "count": 336,
+        "pct": 56.8,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_71": {
-        "count": 180,
-        "pct": 40.9,
+        "count": 300,
+        "pct": 50.7,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_72": {
-        "count": 200,
-        "pct": 45.5,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_73": {
-        "count": 177,
-        "pct": 40.2,
+        "count": 297,
+        "pct": 50.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_74": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_75": {
-        "count": 216,
-        "pct": 49.1,
+        "count": 337,
+        "pct": 56.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_76": {
-        "count": 176,
-        "pct": 40.0,
+        "count": 295,
+        "pct": 49.8,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_77": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 314,
+        "pct": 53.0,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_78": {
-        "count": 200,
-        "pct": 45.5,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_79": {
-        "count": 177,
-        "pct": 40.2,
+        "count": 297,
+        "pct": 50.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_80": {
-        "count": 214,
-        "pct": 48.6,
+        "count": 335,
+        "pct": 56.6,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_81": {
-        "count": 197,
-        "pct": 44.8,
+        "count": 317,
+        "pct": 53.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_82": {
-        "count": 175,
-        "pct": 39.8,
+        "count": 294,
+        "pct": 49.7,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_83": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 314,
+        "pct": 53.0,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_84": {
-        "count": 201,
-        "pct": 45.7,
+        "count": 320,
+        "pct": 54.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_85": {
-        "count": 212,
-        "pct": 48.2,
+        "count": 333,
+        "pct": 56.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_86": {
-        "count": 176,
-        "pct": 40.0,
+        "count": 295,
+        "pct": 49.8,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_87": {
-        "count": 195,
-        "pct": 44.3,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_88": {
-        "count": 196,
-        "pct": 44.5,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_89": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 298,
+        "pct": 50.3,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_90": {
-        "count": 212,
-        "pct": 48.2,
+        "count": 333,
+        "pct": 56.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_91": {
-        "count": 197,
-        "pct": 44.8,
+        "count": 317,
+        "pct": 53.5,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_92": {
-        "count": 191,
-        "pct": 43.4,
+        "count": 310,
+        "pct": 52.4,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_93": {
-        "count": 193,
-        "pct": 43.9,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_94": {
-        "count": 175,
-        "pct": 39.8,
+        "count": 294,
+        "pct": 49.7,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_95": {
-        "count": 211,
-        "pct": 48.0,
+        "count": 332,
+        "pct": 56.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_96": {
-        "count": 182,
-        "pct": 41.4,
+        "count": 301,
+        "pct": 50.8,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_97": {
-        "count": 195,
-        "pct": 44.3,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_98": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Level_99": {
-        "count": 177,
-        "pct": 40.2,
+        "count": 297,
+        "pct": 50.2,
         "types": [
           "object"
         ],
@@ -2572,14 +2572,14 @@
   },
   "ai.json": {
     "status": "GAPS FOUND",
-    "total_entries": 441,
-    "total_cdn_fields": 12,
-    "parsed_fields_detected": 0,
+    "total_entries": 466,
+    "total_cdn_fields": 14,
+    "parsed_fields_detected": 2,
     "missing_count": 12,
     "likely_truly_missing": 12,
     "missing_fields": {
       "Abilities": {
-        "count": 441,
+        "count": 466,
         "pct": 100.0,
         "types": [
           "object"
@@ -2587,8 +2587,8 @@
         "likely_missing": true
       },
       "Comment": {
-        "count": 40,
-        "pct": 9.1,
+        "count": 47,
+        "pct": 10.1,
         "types": [
           "string"
         ],
@@ -2596,7 +2596,7 @@
       },
       "Description": {
         "count": 6,
-        "pct": 1.4,
+        "pct": 1.3,
         "types": [
           "string"
         ],
@@ -2604,15 +2604,15 @@
       },
       "FlyOffset": {
         "count": 2,
-        "pct": 0.5,
+        "pct": 0.4,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "Flying": {
-        "count": 51,
-        "pct": 11.6,
+        "count": 57,
+        "pct": 12.2,
         "types": [
           "boolean"
         ],
@@ -2620,7 +2620,7 @@
       },
       "MinDelayBetweenAbilities": {
         "count": 26,
-        "pct": 5.9,
+        "pct": 5.6,
         "types": [
           "integer",
           "number"
@@ -2628,8 +2628,8 @@
         "likely_missing": true
       },
       "MobilityType": {
-        "count": 55,
-        "pct": 12.5,
+        "count": 57,
+        "pct": 12.2,
         "types": [
           "string"
         ],
@@ -2644,16 +2644,16 @@
         "likely_missing": true
       },
       "Strategy": {
-        "count": 299,
-        "pct": 67.8,
+        "count": 319,
+        "pct": 68.5,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "Swimming": {
-        "count": 83,
-        "pct": 18.8,
+        "count": 94,
+        "pct": 20.2,
         "types": [
           "boolean"
         ],
@@ -2661,7 +2661,7 @@
       },
       "UncontrolledPet": {
         "count": 25,
-        "pct": 5.7,
+        "pct": 5.4,
         "types": [
           "boolean"
         ],
@@ -2669,7 +2669,7 @@
       },
       "UseAbilitiesWithoutEnemyTarget": {
         "count": 3,
-        "pct": 0.7,
+        "pct": 0.6,
         "types": [
           "boolean"
         ],
@@ -2679,14 +2679,14 @@
   },
   "areas.json": {
     "status": "GAPS FOUND",
-    "total_entries": 36,
-    "total_cdn_fields": 2,
-    "parsed_fields_detected": 0,
+    "total_entries": 37,
+    "total_cdn_fields": 3,
+    "parsed_fields_detected": 1,
     "missing_count": 2,
     "likely_truly_missing": 2,
     "missing_fields": {
       "FriendlyName": {
-        "count": 36,
+        "count": 37,
         "pct": 100.0,
         "types": [
           "string"
@@ -2694,8 +2694,8 @@
         "likely_missing": true
       },
       "ShortFriendlyName": {
-        "count": 32,
-        "pct": 88.9,
+        "count": 33,
+        "pct": 89.2,
         "types": [
           "string"
         ],
@@ -2705,15 +2705,15 @@
   },
   "attributes.json": {
     "status": "GAPS FOUND",
-    "total_entries": 2121,
+    "total_entries": 2234,
     "total_cdn_fields": 7,
     "parsed_fields_detected": 0,
     "missing_count": 7,
     "likely_truly_missing": 7,
     "missing_fields": {
       "DefaultValue": {
-        "count": 1460,
-        "pct": 68.8,
+        "count": 1519,
+        "pct": 68.0,
         "types": [
           "integer",
           "number"
@@ -2721,7 +2721,7 @@
         "likely_missing": true
       },
       "DisplayRule": {
-        "count": 2121,
+        "count": 2234,
         "pct": 100.0,
         "types": [
           "string"
@@ -2729,7 +2729,7 @@
         "likely_missing": true
       },
       "DisplayType": {
-        "count": 2121,
+        "count": 2234,
         "pct": 100.0,
         "types": [
           "string"
@@ -2737,8 +2737,8 @@
         "likely_missing": true
       },
       "IconIds": {
-        "count": 1857,
-        "pct": 87.6,
+        "count": 1955,
+        "pct": 87.5,
         "types": [
           "array<integer>"
         ],
@@ -2753,16 +2753,16 @@
         "likely_missing": true
       },
       "Label": {
-        "count": 1914,
-        "pct": 90.2,
+        "count": 2011,
+        "pct": 90.0,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "Tooltip": {
-        "count": 45,
-        "pct": 2.1,
+        "count": 52,
+        "pct": 2.3,
         "types": [
           "string"
         ],
@@ -2774,29 +2774,30 @@
     "status": "FULLY PARSED",
     "total_entries": 0,
     "total_cdn_fields": 0,
-    "parsed_fields_detected": 1,
+    "parsed_fields_detected": 0,
     "missing_count": 0,
     "likely_truly_missing": 0,
     "missing_fields": null
   },
   "effects.json": {
     "status": "GAPS FOUND",
-    "total_entries": 23056,
+    "total_entries": 23471,
     "total_cdn_fields": 11,
     "parsed_fields_detected": 0,
     "missing_count": 11,
     "likely_truly_missing": 11,
     "missing_fields": {
       "AbilityKeywords": {
-        "count": 18749,
-        "pct": 81.3,
+        "count": 18771,
+        "pct": 80.0,
         "types": [
+          "array<empty>",
           "array<string>"
         ],
         "likely_missing": true
       },
       "Desc": {
-        "count": 23056,
+        "count": 23471,
         "pct": 100.0,
         "types": [
           "string"
@@ -2804,7 +2805,7 @@
         "likely_missing": true
       },
       "DisplayMode": {
-        "count": 23056,
+        "count": 23471,
         "pct": 100.0,
         "types": [
           "string"
@@ -2812,8 +2813,8 @@
         "likely_missing": true
       },
       "Duration": {
-        "count": 22974,
-        "pct": 99.6,
+        "count": 23354,
+        "pct": 99.5,
         "types": [
           "integer",
           "string"
@@ -2821,7 +2822,7 @@
         "likely_missing": true
       },
       "IconId": {
-        "count": 23056,
+        "count": 23471,
         "pct": 100.0,
         "types": [
           "integer"
@@ -2829,7 +2830,7 @@
         "likely_missing": true
       },
       "Keywords": {
-        "count": 23056,
+        "count": 23471,
         "pct": 100.0,
         "types": [
           "array<empty>",
@@ -2838,7 +2839,7 @@
         "likely_missing": true
       },
       "Name": {
-        "count": 23056,
+        "count": 23471,
         "pct": 100.0,
         "types": [
           "string"
@@ -2846,8 +2847,8 @@
         "likely_missing": true
       },
       "Particle": {
-        "count": 1116,
-        "pct": 4.8,
+        "count": 1179,
+        "pct": 5.0,
         "types": [
           "string"
         ],
@@ -2862,16 +2863,16 @@
         "likely_missing": true
       },
       "StackingPriority": {
-        "count": 1732,
-        "pct": 7.5,
+        "count": 1987,
+        "pct": 8.5,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "StackingType": {
-        "count": 1663,
-        "pct": 7.2,
+        "count": 1915,
+        "pct": 8.2,
         "types": [
           "string"
         ],
@@ -2881,30 +2882,30 @@
   },
   "items.json": {
     "status": "GAPS FOUND",
-    "total_entries": 10714,
-    "total_cdn_fields": 45,
-    "parsed_fields_detected": 10,
+    "total_entries": 11600,
+    "total_cdn_fields": 48,
+    "parsed_fields_detected": 13,
     "missing_count": 35,
     "likely_truly_missing": 35,
     "missing_fields": {
       "AllowInstallInGuildHalls": {
-        "count": 67,
-        "pct": 0.6,
+        "count": 83,
+        "pct": 0.7,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "AllowInstallInHomes": {
-        "count": 67,
-        "pct": 0.6,
+        "count": 83,
+        "pct": 0.7,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "AllowPrefix": {
-        "count": 1160,
+        "count": 1255,
         "pct": 10.8,
         "types": [
           "boolean"
@@ -2912,15 +2913,15 @@
         "likely_missing": true
       },
       "AllowSuffix": {
-        "count": 475,
-        "pct": 4.4,
+        "count": 492,
+        "pct": 4.2,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "AttuneOnPickup": {
-        "count": 53,
+        "count": 60,
         "pct": 0.5,
         "types": [
           "boolean"
@@ -2928,16 +2929,16 @@
         "likely_missing": true
       },
       "Behaviors": {
-        "count": 8041,
-        "pct": 75.1,
+        "count": 8656,
+        "pct": 74.6,
         "types": [
           "array<object>"
         ],
         "likely_missing": true
       },
       "BestowAbility": {
-        "count": 537,
-        "pct": 5.0,
+        "count": 551,
+        "pct": 4.8,
         "types": [
           "string"
         ],
@@ -2952,47 +2953,47 @@
         "likely_missing": true
       },
       "BestowQuest": {
-        "count": 1324,
-        "pct": 12.4,
+        "count": 1351,
+        "pct": 11.6,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "BestowRecipes": {
-        "count": 683,
-        "pct": 6.4,
+        "count": 806,
+        "pct": 6.9,
         "types": [
           "array<string>"
         ],
         "likely_missing": true
       },
       "BestowTitle": {
-        "count": 552,
-        "pct": 5.2,
+        "count": 571,
+        "pct": 4.9,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "CraftPoints": {
-        "count": 2471,
-        "pct": 23.1,
+        "count": 2636,
+        "pct": 22.7,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "CraftingTargetLevel": {
-        "count": 2469,
-        "pct": 23.0,
+        "count": 2631,
+        "pct": 22.7,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "DestroyWhenUsedUp": {
-        "count": 42,
+        "count": 44,
         "pct": 0.4,
         "types": [
           "boolean"
@@ -3000,7 +3001,7 @@
         "likely_missing": true
       },
       "DroppedAppearanceLookup": {
-        "count": 39,
+        "count": 41,
         "pct": 0.4,
         "types": [
           "string"
@@ -3016,32 +3017,32 @@
         "likely_missing": true
       },
       "DynamicCraftingSummary": {
-        "count": 195,
-        "pct": 1.8,
+        "count": 197,
+        "pct": 1.7,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "EquipAppearance": {
-        "count": 2299,
-        "pct": 21.5,
+        "count": 2432,
+        "pct": 21.0,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "EquipAppearance2": {
-        "count": 1448,
-        "pct": 13.5,
+        "count": 1470,
+        "pct": 12.7,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "EquipSlot": {
-        "count": 2959,
-        "pct": 27.6,
+        "count": 3131,
+        "pct": 27.0,
         "types": [
           "string"
         ],
@@ -3056,7 +3057,7 @@
         "likely_missing": true
       },
       "InternalName": {
-        "count": 10714,
+        "count": 11600,
         "pct": 100.0,
         "types": [
           "string"
@@ -3064,16 +3065,16 @@
         "likely_missing": true
       },
       "IsCrafted": {
-        "count": 1093,
-        "pct": 10.2,
+        "count": 1162,
+        "pct": 10.0,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "IsSkillReqsDefaults": {
-        "count": 1363,
-        "pct": 12.7,
+        "count": 1496,
+        "pct": 12.9,
         "types": [
           "boolean"
         ],
@@ -3088,31 +3089,31 @@
         "likely_missing": true
       },
       "Lint_VendorNpc": {
-        "count": 1299,
-        "pct": 12.1,
+        "count": 1326,
+        "pct": 11.4,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "MacGuffinQuestName": {
-        "count": 230,
-        "pct": 2.1,
+        "count": 269,
+        "pct": 2.3,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "MaxCarryable": {
-        "count": 307,
-        "pct": 2.9,
+        "count": 349,
+        "pct": 3.0,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "MaxOnVendor": {
-        "count": 109,
+        "count": 113,
         "pct": 1.0,
         "types": [
           "integer"
@@ -3120,7 +3121,7 @@
         "likely_missing": true
       },
       "MountedAppearance": {
-        "count": 66,
+        "count": 71,
         "pct": 0.6,
         "types": [
           "string"
@@ -3128,15 +3129,15 @@
         "likely_missing": true
       },
       "NumUses": {
-        "count": 7170,
-        "pct": 66.9,
+        "count": 7718,
+        "pct": 66.5,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "RequiredAppearance": {
-        "count": 261,
+        "count": 277,
         "pct": 2.4,
         "types": [
           "string"
@@ -3144,24 +3145,24 @@
         "likely_missing": true
       },
       "SelfDestructDuration_Hours": {
-        "count": 5,
-        "pct": 0.0,
+        "count": 6,
+        "pct": 0.1,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "StockDye": {
-        "count": 1490,
-        "pct": 13.9,
+        "count": 1516,
+        "pct": 13.1,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "TSysProfile": {
-        "count": 2469,
-        "pct": 23.0,
+        "count": 2631,
+        "pct": 22.7,
         "types": [
           "string"
         ],
@@ -3171,14 +3172,14 @@
   },
   "itemuses.json": {
     "status": "GAPS FOUND",
-    "total_entries": 1121,
+    "total_entries": 1324,
     "total_cdn_fields": 1,
     "parsed_fields_detected": 0,
     "missing_count": 1,
     "likely_truly_missing": 1,
     "missing_fields": {
       "RecipesThatUseItem": {
-        "count": 1121,
+        "count": 1324,
         "pct": 100.0,
         "types": [
           "array<integer>"
@@ -3189,7 +3190,7 @@
   },
   "landmarks.json": {
     "status": "FULLY PARSED",
-    "total_entries": 36,
+    "total_entries": 37,
     "total_cdn_fields": 0,
     "parsed_fields_detected": 0,
     "missing_count": 0,
@@ -3264,14 +3265,14 @@
   },
   "lorebooks.json": {
     "status": "GAPS FOUND",
-    "total_entries": 64,
+    "total_entries": 65,
     "total_cdn_fields": 8,
     "parsed_fields_detected": 0,
     "missing_count": 8,
     "likely_truly_missing": 8,
     "missing_fields": {
       "Category": {
-        "count": 64,
+        "count": 65,
         "pct": 100.0,
         "types": [
           "string"
@@ -3279,7 +3280,7 @@
         "likely_missing": true
       },
       "InternalName": {
-        "count": 64,
+        "count": 65,
         "pct": 100.0,
         "types": [
           "string"
@@ -3287,7 +3288,7 @@
         "likely_missing": true
       },
       "IsClientLocal": {
-        "count": 64,
+        "count": 65,
         "pct": 100.0,
         "types": [
           "boolean"
@@ -3295,7 +3296,7 @@
         "likely_missing": true
       },
       "Keywords": {
-        "count": 64,
+        "count": 65,
         "pct": 100.0,
         "types": [
           "array<empty>",
@@ -3305,7 +3306,7 @@
       },
       "LocationHint": {
         "count": 44,
-        "pct": 68.8,
+        "pct": 67.7,
         "types": [
           "string"
         ],
@@ -3313,14 +3314,14 @@
       },
       "Text": {
         "count": 52,
-        "pct": 81.2,
+        "pct": 80.0,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "Title": {
-        "count": 64,
+        "count": 65,
         "pct": 100.0,
         "types": [
           "string"
@@ -3328,7 +3329,7 @@
         "likely_missing": true
       },
       "Visibility": {
-        "count": 64,
+        "count": 65,
         "pct": 100.0,
         "types": [
           "string"
@@ -3339,14 +3340,14 @@
   },
   "npcs.json": {
     "status": "GAPS FOUND",
-    "total_entries": 337,
+    "total_entries": 345,
     "total_cdn_fields": 8,
     "parsed_fields_detected": 0,
     "missing_count": 8,
     "likely_truly_missing": 2,
     "missing_fields": {
       "AreaFriendlyName": {
-        "count": 337,
+        "count": 345,
         "pct": 100.0,
         "types": [
           "string"
@@ -3354,7 +3355,7 @@
         "likely_missing": false
       },
       "AreaName": {
-        "count": 337,
+        "count": 345,
         "pct": 100.0,
         "types": [
           "string"
@@ -3362,7 +3363,7 @@
         "likely_missing": false
       },
       "Desc": {
-        "count": 337,
+        "count": 345,
         "pct": 100.0,
         "types": [
           "string"
@@ -3370,15 +3371,15 @@
         "likely_missing": true
       },
       "ItemGifts": {
-        "count": 43,
-        "pct": 12.8,
+        "count": 48,
+        "pct": 13.9,
         "types": [
           "array<string>"
         ],
         "likely_missing": false
       },
       "Name": {
-        "count": 337,
+        "count": 345,
         "pct": 100.0,
         "types": [
           "string"
@@ -3386,24 +3387,24 @@
         "likely_missing": false
       },
       "Pos": {
-        "count": 308,
-        "pct": 91.4,
+        "count": 315,
+        "pct": 91.3,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "Preferences": {
-        "count": 233,
-        "pct": 69.1,
+        "count": 242,
+        "pct": 70.1,
         "types": [
           "array<object>"
         ],
         "likely_missing": false
       },
       "Services": {
-        "count": 295,
-        "pct": 87.5,
+        "count": 301,
+        "pct": 87.2,
         "types": [
           "array<object>"
         ],
@@ -3413,38 +3414,38 @@
   },
   "playertitles.json": {
     "status": "GAPS FOUND",
-    "total_entries": 677,
+    "total_entries": 718,
     "total_cdn_fields": 5,
     "parsed_fields_detected": 0,
     "missing_count": 5,
     "likely_truly_missing": 5,
     "missing_fields": {
       "AccountWide": {
-        "count": 36,
-        "pct": 5.3,
+        "count": 47,
+        "pct": 6.5,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "Keywords": {
-        "count": 565,
-        "pct": 83.5,
+        "count": 573,
+        "pct": 79.8,
         "types": [
           "array<string>"
         ],
         "likely_missing": true
       },
       "SoulWide": {
-        "count": 34,
-        "pct": 5.0,
+        "count": 44,
+        "pct": 6.1,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "Title": {
-        "count": 677,
+        "count": 718,
         "pct": 100.0,
         "types": [
           "string"
@@ -3452,7 +3453,7 @@
         "likely_missing": true
       },
       "Tooltip": {
-        "count": 670,
+        "count": 711,
         "pct": 99.0,
         "types": [
           "string"
@@ -3463,7 +3464,7 @@
   },
   "quests.json": {
     "status": "GAPS FOUND",
-    "total_entries": 2969,
+    "total_entries": 3145,
     "total_cdn_fields": 45,
     "parsed_fields_detected": 0,
     "missing_count": 45,
@@ -3478,15 +3479,15 @@
         "likely_missing": true
       },
       "DeleteFromHistoryIfVersionChanged": {
-        "count": 58,
-        "pct": 2.0,
+        "count": 83,
+        "pct": 2.6,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "Description": {
-        "count": 2969,
+        "count": 3145,
         "pct": 100.0,
         "types": [
           "string"
@@ -3494,39 +3495,39 @@
         "likely_missing": true
       },
       "DisplayedLocation": {
-        "count": 1223,
-        "pct": 41.2,
+        "count": 1392,
+        "pct": 44.3,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "FavorNpc": {
-        "count": 1214,
-        "pct": 40.9,
+        "count": 1312,
+        "pct": 41.7,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "FollowUpQuests": {
-        "count": 85,
-        "pct": 2.9,
+        "count": 89,
+        "pct": 2.8,
         "types": [
           "array<string>"
         ],
         "likely_missing": true
       },
       "ForceBookOnWrapUp": {
-        "count": 104,
-        "pct": 3.5,
+        "count": 121,
+        "pct": 3.8,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "GroupingName": {
-        "count": 56,
+        "count": 61,
         "pct": 1.9,
         "types": [
           "string"
@@ -3534,7 +3535,7 @@
         "likely_missing": true
       },
       "InternalName": {
-        "count": 2969,
+        "count": 3145,
         "pct": 100.0,
         "types": [
           "string"
@@ -3542,24 +3543,24 @@
         "likely_missing": true
       },
       "IsAutoPreface": {
-        "count": 474,
-        "pct": 16.0,
+        "count": 540,
+        "pct": 17.2,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "IsAutoWrapUp": {
-        "count": 539,
-        "pct": 18.2,
+        "count": 611,
+        "pct": 19.4,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "IsCancellable": {
-        "count": 2624,
-        "pct": 88.4,
+        "count": 2764,
+        "pct": 87.9,
         "types": [
           "boolean"
         ],
@@ -3574,8 +3575,8 @@
         "likely_missing": true
       },
       "Keywords": {
-        "count": 1898,
-        "pct": 63.9,
+        "count": 1981,
+        "pct": 63.0,
         "types": [
           "array<string>"
         ],
@@ -3606,15 +3607,15 @@
         "likely_missing": true
       },
       "MidwayText": {
-        "count": 146,
-        "pct": 4.9,
+        "count": 157,
+        "pct": 5.0,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "Name": {
-        "count": 2969,
+        "count": 3145,
         "pct": 100.0,
         "types": [
           "string"
@@ -3623,14 +3624,14 @@
       },
       "NumExpectedParticipants": {
         "count": 45,
-        "pct": 1.5,
+        "pct": 1.4,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "Objectives": {
-        "count": 2969,
+        "count": 3145,
         "pct": 100.0,
         "types": [
           "array<object>"
@@ -3638,8 +3639,8 @@
         "likely_missing": true
       },
       "PreGiveEffects": {
-        "count": 36,
-        "pct": 1.2,
+        "count": 41,
+        "pct": 1.3,
         "types": [
           "array<string>"
         ],
@@ -3654,48 +3655,46 @@
         "likely_missing": true
       },
       "PreGiveRecipes": {
-        "count": 22,
-        "pct": 0.7,
+        "count": 26,
+        "pct": 0.8,
         "types": [
           "array<string>"
         ],
         "likely_missing": true
       },
       "PrefaceText": {
-        "count": 1566,
-        "pct": 52.7,
+        "count": 1688,
+        "pct": 53.7,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "PrerequisiteFavorLevel": {
-        "count": 3,
-        "pct": 0.1,
-        "types": [
-          "string"
-        ],
+        "count": 0,
+        "pct": 0.0,
+        "types": [],
         "likely_missing": true
       },
       "QuestFailEffects": {
-        "count": 4,
-        "pct": 0.1,
+        "count": 7,
+        "pct": 0.2,
         "types": [
           "array<string>"
         ],
         "likely_missing": true
       },
       "QuestNpc": {
-        "count": 32,
-        "pct": 1.1,
+        "count": 30,
+        "pct": 1.0,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "Requirements": {
-        "count": 2531,
-        "pct": 85.2,
+        "count": 2638,
+        "pct": 83.9,
         "types": [
           "array<array<object>>",
           "array<object>",
@@ -3704,8 +3703,8 @@
         "likely_missing": true
       },
       "RequirementsToSustain": {
-        "count": 330,
-        "pct": 11.1,
+        "count": 365,
+        "pct": 11.6,
         "types": [
           "array<object>",
           "object"
@@ -3713,48 +3712,48 @@
         "likely_missing": true
       },
       "ReuseTime_Days": {
-        "count": 1640,
-        "pct": 55.2,
+        "count": 1682,
+        "pct": 53.5,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "ReuseTime_Hours": {
-        "count": 353,
-        "pct": 11.9,
+        "count": 390,
+        "pct": 12.4,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "ReuseTime_Minutes": {
-        "count": 99,
-        "pct": 3.3,
+        "count": 106,
+        "pct": 3.4,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "Reward_Favor": {
-        "count": 883,
-        "pct": 29.7,
+        "count": 965,
+        "pct": 30.7,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "Reward_SkillLevels": {
-        "count": 1,
-        "pct": 0.0,
+        "count": 4,
+        "pct": 0.1,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "Rewards": {
-        "count": 2296,
-        "pct": 77.3,
+        "count": 2426,
+        "pct": 77.1,
         "types": [
           "array<object>"
         ],
@@ -3769,8 +3768,8 @@
         "likely_missing": true
       },
       "Rewards_Effects": {
-        "count": 460,
-        "pct": 15.5,
+        "count": 515,
+        "pct": 16.4,
         "types": [
           "array<string>"
         ],
@@ -3785,31 +3784,31 @@
         "likely_missing": true
       },
       "Rewards_Items": {
-        "count": 752,
-        "pct": 25.3,
+        "count": 790,
+        "pct": 25.1,
         "types": [
           "array<object>"
         ],
         "likely_missing": true
       },
       "Rewards_NamedLootProfile": {
-        "count": 236,
-        "pct": 7.9,
+        "count": 258,
+        "pct": 8.2,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "SuccessText": {
-        "count": 2899,
-        "pct": 97.6,
+        "count": 3075,
+        "pct": 97.8,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "TSysLevel": {
-        "count": 360,
+        "count": 382,
         "pct": 12.1,
         "types": [
           "integer"
@@ -3817,7 +3816,7 @@
         "likely_missing": true
       },
       "Version": {
-        "count": 2969,
+        "count": 3145,
         "pct": 100.0,
         "types": [
           "integer"
@@ -3825,8 +3824,8 @@
         "likely_missing": true
       },
       "WorkOrderSkill": {
-        "count": 1299,
-        "pct": 43.8,
+        "count": 1326,
+        "pct": 42.2,
         "types": [
           "string"
         ],
@@ -3836,23 +3835,23 @@
   },
   "recipes.json": {
     "status": "GAPS FOUND",
-    "total_entries": 4424,
-    "total_cdn_fields": 42,
-    "parsed_fields_detected": 20,
+    "total_entries": 5152,
+    "total_cdn_fields": 44,
+    "parsed_fields_detected": 16,
     "missing_count": 28,
     "likely_truly_missing": 28,
     "missing_fields": {
       "ActionLabel": {
-        "count": 2696,
-        "pct": 60.9,
+        "count": 2867,
+        "pct": 55.6,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "Costs": {
-        "count": 55,
-        "pct": 1.2,
+        "count": 444,
+        "pct": 8.6,
         "types": [
           "array<object>"
         ],
@@ -3860,7 +3859,7 @@
       },
       "DyeColor": {
         "count": 73,
-        "pct": 1.7,
+        "pct": 1.4,
         "types": [
           "string"
         ],
@@ -3868,7 +3867,7 @@
       },
       "IsItemMenuKeywordReqSufficient": {
         "count": 113,
-        "pct": 2.6,
+        "pct": 2.2,
         "types": [
           "boolean"
         ],
@@ -3876,7 +3875,7 @@
       },
       "ItemMenuCategory": {
         "count": 51,
-        "pct": 1.2,
+        "pct": 1.0,
         "types": [
           "string"
         ],
@@ -3884,7 +3883,7 @@
       },
       "ItemMenuCategoryLevel": {
         "count": 55,
-        "pct": 1.2,
+        "pct": 1.1,
         "types": [
           "integer"
         ],
@@ -3892,7 +3891,7 @@
       },
       "ItemMenuKeywordReq": {
         "count": 181,
-        "pct": 4.1,
+        "pct": 3.5,
         "types": [
           "string"
         ],
@@ -3900,7 +3899,7 @@
       },
       "ItemMenuLabel": {
         "count": 205,
-        "pct": 4.6,
+        "pct": 4.0,
         "types": [
           "string"
         ],
@@ -3908,7 +3907,7 @@
       },
       "LoopParticle": {
         "count": 268,
-        "pct": 6.1,
+        "pct": 5.2,
         "types": [
           "string"
         ],
@@ -3916,7 +3915,7 @@
       },
       "MaxUses": {
         "count": 91,
-        "pct": 2.1,
+        "pct": 1.8,
         "types": [
           "integer"
         ],
@@ -3931,8 +3930,8 @@
         "likely_missing": true
       },
       "OtherRequirements": {
-        "count": 73,
-        "pct": 1.7,
+        "count": 143,
+        "pct": 2.8,
         "types": [
           "array<object>",
           "object"
@@ -3941,7 +3940,7 @@
       },
       "Particle": {
         "count": 260,
-        "pct": 5.9,
+        "pct": 5.0,
         "types": [
           "string"
         ],
@@ -3957,15 +3956,15 @@
       },
       "ResetTimeInSeconds": {
         "count": 51,
-        "pct": 1.2,
+        "pct": 1.0,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "ResultEffects": {
-        "count": 2616,
-        "pct": 59.1,
+        "count": 3054,
+        "pct": 59.3,
         "types": [
           "array<string>"
         ],
@@ -3988,24 +3987,24 @@
         "likely_missing": true
       },
       "RewardSkillXpDropOffLevel": {
-        "count": 3719,
-        "pct": 84.1,
+        "count": 4188,
+        "pct": 81.3,
         "types": [
           "integer"
         ],
         "likely_missing": true
       },
       "RewardSkillXpDropOffPct": {
-        "count": 3719,
-        "pct": 84.1,
+        "count": 4188,
+        "pct": 81.3,
         "types": [
           "number"
         ],
         "likely_missing": true
       },
       "RewardSkillXpDropOffRate": {
-        "count": 3719,
-        "pct": 84.1,
+        "count": 4188,
+        "pct": 81.3,
         "types": [
           "integer"
         ],
@@ -4013,39 +4012,39 @@
       },
       "SharesResetTimerWith": {
         "count": 21,
-        "pct": 0.5,
+        "pct": 0.4,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "SortSkill": {
-        "count": 357,
-        "pct": 8.1,
+        "count": 446,
+        "pct": 8.7,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "UsageAnimation": {
-        "count": 2924,
-        "pct": 66.1,
+        "count": 3173,
+        "pct": 61.6,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "UsageAnimationEnd": {
-        "count": 2002,
-        "pct": 45.3,
+        "count": 2165,
+        "pct": 42.0,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "UsageDelay": {
-        "count": 2915,
-        "pct": 65.9,
+        "count": 3164,
+        "pct": 61.4,
         "types": [
           "integer",
           "number"
@@ -4053,8 +4052,8 @@
         "likely_missing": true
       },
       "UsageDelayMessage": {
-        "count": 2914,
-        "pct": 65.9,
+        "count": 3163,
+        "pct": 61.4,
         "types": [
           "string"
         ],
@@ -4062,7 +4061,7 @@
       },
       "ValidationIngredientKeywords": {
         "count": 21,
-        "pct": 0.5,
+        "pct": 0.4,
         "types": [
           "array<string>"
         ],
@@ -4072,23 +4071,23 @@
   },
   "skills.json": {
     "status": "GAPS FOUND",
-    "total_entries": 182,
-    "total_cdn_fields": 29,
-    "parsed_fields_detected": 9,
+    "total_entries": 189,
+    "total_cdn_fields": 30,
+    "parsed_fields_detected": 7,
     "missing_count": 23,
     "likely_truly_missing": 23,
     "missing_fields": {
       "ActiveAdvancementTable": {
         "count": 30,
-        "pct": 16.5,
+        "pct": 15.9,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "AdvancementHints": {
-        "count": 93,
-        "pct": 51.1,
+        "count": 100,
+        "pct": 52.9,
         "types": [
           "object"
         ],
@@ -4096,7 +4095,7 @@
       },
       "AssociatedAppearances": {
         "count": 8,
-        "pct": 4.4,
+        "pct": 4.2,
         "types": [
           "array<string>"
         ],
@@ -4104,22 +4103,22 @@
       },
       "AssociatedItemKeywords": {
         "count": 14,
-        "pct": 7.7,
+        "pct": 7.4,
         "types": [
           "array<string>"
         ],
         "likely_missing": true
       },
       "AuxCombat": {
-        "count": 12,
-        "pct": 6.6,
+        "count": 17,
+        "pct": 9.0,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "Combat": {
-        "count": 182,
+        "count": 189,
         "pct": 100.0,
         "types": [
           "boolean"
@@ -4143,7 +4142,7 @@
         "likely_missing": true
       },
       "GuestLevelCap": {
-        "count": 182,
+        "count": 189,
         "pct": 100.0,
         "types": [
           "integer"
@@ -4151,31 +4150,31 @@
         "likely_missing": true
       },
       "InteractionFlagLevelCaps": {
-        "count": 93,
-        "pct": 51.1,
+        "count": 100,
+        "pct": 52.9,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "IsFakeCombatSkill": {
-        "count": 13,
-        "pct": 7.1,
+        "count": 18,
+        "pct": 9.5,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "IsUmbrellaSkill": {
-        "count": 5,
-        "pct": 2.7,
+        "count": 6,
+        "pct": 3.2,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "MaxBonusLevels": {
-        "count": 182,
+        "count": 189,
         "pct": 100.0,
         "types": [
           "integer"
@@ -4183,8 +4182,8 @@
         "likely_missing": true
       },
       "Parents": {
-        "count": 115,
-        "pct": 63.2,
+        "count": 122,
+        "pct": 64.6,
         "types": [
           "array<empty>",
           "array<string>"
@@ -4192,16 +4191,16 @@
         "likely_missing": true
       },
       "PassiveAdvancementTable": {
-        "count": 34,
-        "pct": 18.7,
+        "count": 37,
+        "pct": 19.6,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "ProdigyEnabledInteractionFlag": {
-        "count": 35,
-        "pct": 19.2,
+        "count": 36,
+        "pct": 19.0,
         "types": [
           "string"
         ],
@@ -4209,7 +4208,7 @@
       },
       "RecipeIngredientKeywords": {
         "count": 6,
-        "pct": 3.3,
+        "pct": 3.2,
         "types": [
           "array<string>"
         ],
@@ -4217,7 +4216,7 @@
       },
       "Reports": {
         "count": 10,
-        "pct": 5.5,
+        "pct": 5.3,
         "types": [
           "object"
         ],
@@ -4241,7 +4240,7 @@
       },
       "TSysCompatibleCombatSkills": {
         "count": 31,
-        "pct": 17.0,
+        "pct": 16.4,
         "types": [
           "array<string>"
         ],
@@ -4249,15 +4248,15 @@
       },
       "XpEarnedAttributes": {
         "count": 42,
-        "pct": 23.1,
+        "pct": 22.2,
         "types": [
           "array<string>"
         ],
         "likely_missing": true
       },
       "_RecipeIngredientKeywords": {
-        "count": 1,
-        "pct": 0.5,
+        "count": 2,
+        "pct": 1.1,
         "types": [
           "array<string>"
         ],
@@ -4267,14 +4266,14 @@
   },
   "sources_abilities.json": {
     "status": "GAPS FOUND",
-    "total_entries": 4031,
+    "total_entries": 4090,
     "total_cdn_fields": 1,
     "parsed_fields_detected": 0,
     "missing_count": 1,
     "likely_truly_missing": 1,
     "missing_fields": {
       "entries": {
-        "count": 4031,
+        "count": 4090,
         "pct": 100.0,
         "types": [
           "array<empty>",
@@ -4286,14 +4285,14 @@
   },
   "sources_items.json": {
     "status": "GAPS FOUND",
-    "total_entries": 9596,
+    "total_entries": 10315,
     "total_cdn_fields": 1,
     "parsed_fields_detected": 0,
     "missing_count": 1,
     "likely_truly_missing": 1,
     "missing_fields": {
       "entries": {
-        "count": 9596,
+        "count": 10315,
         "pct": 100.0,
         "types": [
           "array<empty>",
@@ -4305,14 +4304,14 @@
   },
   "sources_recipes.json": {
     "status": "GAPS FOUND",
-    "total_entries": 4385,
+    "total_entries": 4705,
     "total_cdn_fields": 1,
     "parsed_fields_detected": 0,
     "missing_count": 1,
     "likely_truly_missing": 1,
     "missing_fields": {
       "entries": {
-        "count": 4385,
+        "count": 4705,
         "pct": 100.0,
         "types": [
           "array<empty>",
@@ -4324,14 +4323,14 @@
   },
   "storagevaults.json": {
     "status": "GAPS FOUND",
-    "total_entries": 92,
-    "total_cdn_fields": 15,
-    "parsed_fields_detected": 0,
+    "total_entries": 93,
+    "total_cdn_fields": 16,
+    "parsed_fields_detected": 1,
     "missing_count": 15,
     "likely_truly_missing": 15,
     "missing_fields": {
       "Area": {
-        "count": 92,
+        "count": 93,
         "pct": 100.0,
         "types": [
           "string"
@@ -4348,22 +4347,22 @@
       },
       "Grouping": {
         "count": 64,
-        "pct": 69.6,
+        "pct": 68.8,
         "types": [
           "string"
         ],
         "likely_missing": true
       },
       "HasAssociatedNpc": {
-        "count": 15,
-        "pct": 16.3,
+        "count": 16,
+        "pct": 17.2,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "ID": {
-        "count": 92,
+        "count": 93,
         "pct": 100.0,
         "types": [
           "integer"
@@ -4372,14 +4371,14 @@
       },
       "Levels": {
         "count": 57,
-        "pct": 62.0,
+        "pct": 61.3,
         "types": [
           "object"
         ],
         "likely_missing": true
       },
       "NpcFriendlyName": {
-        "count": 92,
+        "count": 93,
         "pct": 100.0,
         "types": [
           "string"
@@ -4387,8 +4386,8 @@
         "likely_missing": true
       },
       "NumSlots": {
-        "count": 27,
-        "pct": 29.3,
+        "count": 28,
+        "pct": 30.1,
         "types": [
           "integer"
         ],
@@ -4419,16 +4418,16 @@
         "likely_missing": true
       },
       "RequiredItemKeywords": {
-        "count": 18,
-        "pct": 19.6,
+        "count": 19,
+        "pct": 20.4,
         "types": [
           "array<string>"
         ],
         "likely_missing": true
       },
       "RequirementDescription": {
-        "count": 18,
-        "pct": 19.6,
+        "count": 19,
+        "pct": 20.4,
         "types": [
           "string"
         ],
@@ -4436,7 +4435,7 @@
       },
       "Requirements": {
         "count": 11,
-        "pct": 12.0,
+        "pct": 11.8,
         "types": [
           "object"
         ],
@@ -4454,14 +4453,14 @@
   },
   "tsysclientinfo.json": {
     "status": "GAPS FOUND",
-    "total_entries": 1946,
+    "total_entries": 1952,
     "total_cdn_fields": 8,
     "parsed_fields_detected": 0,
     "missing_count": 8,
     "likely_truly_missing": 8,
     "missing_fields": {
       "InternalName": {
-        "count": 1946,
+        "count": 1952,
         "pct": 100.0,
         "types": [
           "string"
@@ -4469,23 +4468,23 @@
         "likely_missing": true
       },
       "IsHiddenFromTransmutation": {
-        "count": 12,
-        "pct": 0.6,
+        "count": 16,
+        "pct": 0.8,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "IsUnavailable": {
-        "count": 19,
-        "pct": 1.0,
+        "count": 22,
+        "pct": 1.1,
         "types": [
           "boolean"
         ],
         "likely_missing": true
       },
       "Prefix": {
-        "count": 320,
+        "count": 321,
         "pct": 16.4,
         "types": [
           "string"
@@ -4493,7 +4492,7 @@
         "likely_missing": true
       },
       "Skill": {
-        "count": 1946,
+        "count": 1952,
         "pct": 100.0,
         "types": [
           "string"
@@ -4501,7 +4500,7 @@
         "likely_missing": true
       },
       "Slots": {
-        "count": 1946,
+        "count": 1952,
         "pct": 100.0,
         "types": [
           "array<string>"
@@ -4509,7 +4508,7 @@
         "likely_missing": true
       },
       "Suffix": {
-        "count": 906,
+        "count": 910,
         "pct": 46.6,
         "types": [
           "string"
@@ -4517,7 +4516,7 @@
         "likely_missing": true
       },
       "Tiers": {
-        "count": 1946,
+        "count": 1952,
         "pct": 100.0,
         "types": [
           "object"
@@ -4537,14 +4536,14 @@
   },
   "xptables.json": {
     "status": "GAPS FOUND",
-    "total_entries": 53,
+    "total_entries": 58,
     "total_cdn_fields": 2,
     "parsed_fields_detected": 0,
     "missing_count": 2,
     "likely_truly_missing": 2,
     "missing_fields": {
       "InternalName": {
-        "count": 53,
+        "count": 58,
         "pct": 100.0,
         "types": [
           "string"
@@ -4552,7 +4551,7 @@
         "likely_missing": true
       },
       "XpAmounts": {
-        "count": 53,
+        "count": 58,
         "pct": 100.0,
         "types": [
           "array<integer>"
