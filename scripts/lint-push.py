@@ -25,6 +25,11 @@ In pre-push hook runs the range comes from pre-commit's
 `PRE_COMMIT_FROM_REF`/`PRE_COMMIT_TO_REF` (new-branch zero base falls back
 to `origin/main`); manual runs diff `HEAD` against its upstream, the
 matching `origin/<branch>`, or `origin/main`.
+
+Known limitation: pre-commit exposes only the first pushed ref, so a
+multi-ref push (`git push --all` or several refspecs) with mixed branch
+scopes is scoped from that first ref; push one branch/ref at a time or pass
+`--base` explicitly when scopes differ.
 """
 
 from __future__ import annotations
@@ -574,6 +579,43 @@ def self_test() -> int:
     )
 
     clippy, typecheck, fc, comment_only = classify_with_comment_only(
+        [rust_risk, "mise.toml"],
+        "BASE",
+        "TARGET",
+        git_bytes=_failing_git_bytes,
+    )
+    check(
+        "runall+heavy diff skips classifier and runs full push set",
+        (clippy, typecheck, fc, comment_only) == (True, True, False, frozenset()),
+    )
+
+    seen_blob_keys: list[str] = []
+    base_blob_map = _blob_map(
+        {
+            f"BASE:{rust_risk}": rust_base,
+            f"TARGET:{rust_risk}": rust_comment,
+        }
+    )
+
+    def _recording_git_bytes(args: list[str]) -> subprocess.CompletedProcess[bytes]:
+        seen_blob_keys.append(args[1])
+        return base_blob_map(args)
+
+    clippy, typecheck, fc, comment_only = classify_with_comment_only(
+        [rust_risk, "docs/README.md"],
+        "BASE",
+        "TARGET",
+        git_bytes=_recording_git_bytes,
+    )
+    check(
+        "mixed heavy+docs classifier reads only heavy blobs",
+        (clippy, typecheck, fc) == (False, False, False)
+        and comment_only == frozenset([rust_risk])
+        and seen_blob_keys == [f"BASE:{rust_risk}", f"TARGET:{rust_risk}"],
+        f"got={(clippy, typecheck, fc)} comment_only={sorted(comment_only)} seen={seen_blob_keys}",
+    )
+
+    clippy, typecheck, fc, comment_only = classify_with_comment_only(
         [rust_risk], "BASE", "TARGET", git_bytes=_failing_git_bytes
     )
     check(
@@ -584,6 +626,126 @@ def self_test() -> int:
         "classifier error emits heavy commands",
         build_commands(clippy, typecheck) == heavy_cmds,
     )
+
+    # pushed_range() env handling pins (legacy aliases, zero-base fallback,
+    # unresolvable refs) and --base precedence over pushed-ref env.
+    import contextlib
+    import io
+
+    saved_env = os.environ.copy()
+    saved_commit_sha = globals()["_commit_sha"]
+    saved_changed_files = globals()["changed_files"]
+    saved_classify = globals()["classify_with_comment_only"]
+
+    def _clear_push_env() -> None:
+        for key in (
+            "PRE_COMMIT_FROM_REF",
+            "PRE_COMMIT_TO_REF",
+            "PRE_COMMIT_ORIGIN",
+            "PRE_COMMIT_SOURCE",
+        ):
+            os.environ.pop(key, None)
+
+    try:
+        _clear_push_env()
+        commits = {"OLD": "oldsha", "NEW": "newsha", "origin/main": "mainsha"}
+        globals()["_commit_sha"] = lambda ref: commits.get(ref)
+        globals()["changed_files"] = lambda base, target="HEAD": (
+            f"base-{base}",
+            ["src/foo.ts"],
+        )
+
+        os.environ["PRE_COMMIT_ORIGIN"] = "OLD"
+        os.environ["PRE_COMMIT_SOURCE"] = "NEW"
+        check(
+            "pushed_range legacy PRE_COMMIT_ORIGIN/SOURCE aliases",
+            pushed_range() == ("OLD", ["src/foo.ts"], "base-OLD", "newsha"),
+            repr(pushed_range()),
+        )
+
+        _clear_push_env()
+        os.environ["PRE_COMMIT_FROM_REF"] = "0" * 40
+        os.environ["PRE_COMMIT_TO_REF"] = "NEW"
+        check(
+            "pushed_range zero from-ref falls back to origin/main",
+            pushed_range()
+            == ("origin/main", ["src/foo.ts"], "base-origin/main", "newsha"),
+            repr(pushed_range()),
+        )
+
+        _clear_push_env()
+        os.environ["PRE_COMMIT_FROM_REF"] = "MISSING"
+        os.environ["PRE_COMMIT_TO_REF"] = "NEW"
+        try:
+            pushed_range()
+            failed_closed = False
+        except RuntimeError as exc:
+            failed_closed = "cannot resolve pushed base ref" in str(exc)
+        check("pushed_range unresolvable from-ref fails closed", failed_closed)
+
+        os.environ["PRE_COMMIT_FROM_REF"] = "OLD"
+        os.environ["PRE_COMMIT_TO_REF"] = "MISSING"
+        try:
+            pushed_range()
+            failed_closed = False
+        except RuntimeError as exc:
+            failed_closed = "cannot resolve pushed ref" in str(exc)
+        check("pushed_range unresolvable to-ref fails closed", failed_closed)
+
+        commits_no_main = {"NEW": "newsha"}
+        globals()["_commit_sha"] = lambda ref: commits_no_main.get(ref)
+        os.environ["PRE_COMMIT_FROM_REF"] = "0" * 40
+        os.environ["PRE_COMMIT_TO_REF"] = "NEW"
+        try:
+            pushed_range()
+            failed_closed = False
+        except RuntimeError as exc:
+            failed_closed = "without resolvable origin/main" in str(exc)
+        check("pushed_range zero base without origin/main fails closed", failed_closed)
+
+        # --base overrides pushed-ref env (invalid env must be ignored) and
+        # mixed heavy plan reports no applied exemption when slices still run.
+        commits["HEAD"] = "headsha"
+        globals()["_commit_sha"] = lambda ref: commits.get(ref)
+        globals()["changed_files"] = lambda base, target="HEAD": (
+            "basesha",
+            [rust_risk, vue_path],
+        )
+        _clear_push_env()
+        os.environ["PRE_COMMIT_FROM_REF"] = "MISSING"
+        os.environ["PRE_COMMIT_TO_REF"] = "MISSING"
+        globals()["classify_with_comment_only"] = lambda *a, **k: (
+            True,
+            True,
+            False,
+            frozenset([rust_risk]),
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--plan", "--base", "BASE"])
+        plan_text = out.getvalue()
+        check(
+            "--base overrides pushed-ref env",
+            rc == 0
+            and "base: BASE" in plan_text
+            and "files: 2" in plan_text
+            and "fail-closed: False" in plan_text,
+            plan_text,
+        )
+        check(
+            "mixed heavy plan reports no applied exemption",
+            "exempted scopes: (none)" in plan_text
+            and "comment-only heavy push slices skipped" not in plan_text
+            and "clippy: run" in plan_text
+            and "typecheck: run" in plan_text,
+            plan_text,
+        )
+    finally:
+        os.environ.clear()
+        os.environ.update(saved_env)
+        globals()["_commit_sha"] = saved_commit_sha
+        globals()["changed_files"] = saved_changed_files
+        globals()["classify_with_comment_only"] = saved_classify
 
     print(f"lint-push self-test: {passed}/{total} passed")
     return 0 if passed == total else 1
