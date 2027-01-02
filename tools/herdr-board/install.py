@@ -28,6 +28,7 @@ import contextlib
 import io
 import json
 import os
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -71,6 +72,16 @@ def _stage_atomic(target: Path, data: bytes) -> Path:
             raise
         with handle:
             handle.write(data)
+        # mkstemp creates 0600; preserve an existing target's mode or fall
+        # back to the umask-respecting 0666 default before the atomic replace.
+        try:
+            mode = stat.S_IMODE(target.stat().st_mode)
+        except OSError:
+            current_umask = os.umask(0)
+            os.umask(current_umask)
+            mode = 0o666 & ~current_umask
+        with contextlib.suppress(OSError):
+            os.chmod(tmp, mode)
         return tmp
     except BaseException:
         with contextlib.suppress(OSError):
@@ -279,6 +290,22 @@ def self_test() -> int:
             )
         changed, same, _mod_errors = sync_mods(config)
         check("second sync is a no-op", not changed and len(same) == 6)
+        if os.name != "nt":
+            existing = target_path(config, MODS[0], "main.js")
+            existing.chmod(0o640)
+            _atomic_write(existing, b"mode-preserve\n")
+            check(
+                "atomic write preserves existing target mode",
+                stat.S_IMODE(existing.stat().st_mode) == 0o640,
+            )
+            fresh = config / "fresh-mode.txt"
+            _atomic_write(fresh, b"fresh\n")
+            current_umask = os.umask(0)
+            os.umask(current_umask)
+            check(
+                "atomic write new file respects umask (not mkstemp 0600)",
+                stat.S_IMODE(fresh.stat().st_mode) == (0o666 & ~current_umask),
+            )
         target_path(config, MODS[0], "main.js").write_text("drift", encoding="utf-8")
         drift, _, _ = sync_mods(config, check=True)
         check(

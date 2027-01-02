@@ -185,6 +185,7 @@ def inspect(
     mtime_ms: int | None = None,
     now_ms: int | None = None,
     pr_lookup: Callable[[int], tuple[PrResult | None, str | None]] | None = None,
+    scratch_root: Path | None = None,
 ) -> tuple[list[str], list[str]]:
     """Return (errors, warnings) for the board text (model from parse.js)."""
     errors: list[str] = []
@@ -195,6 +196,24 @@ def inspect(
         return [f"board parser failed: {exc}"], warnings
 
     frontier = model.get("frontier") or []
+    if scratch_root is not None:
+        for group in frontier:
+            for row in group.get("rows") or []:
+                if row.get("kind") in {"merged", "complete"}:
+                    continue
+                ticket = str(row.get("ticket") or "")
+                if "/issues/" not in ticket:
+                    continue
+                rel = ticket.removeprefix(".scratch/")
+                if (scratch_root / rel).is_file():
+                    continue
+                retired = scratch_root / "retired" / rel
+                hint = (
+                    " — ticket is in retired/; remove the frontier row or move it to the retired list"
+                    if retired.is_file()
+                    else " — ticket file is missing; fix or drop the row"
+                )
+                errors.append(f"frontier row '{ticket}' has no active ticket{hint}")
     for group in frontier:
         label = str(group.get("label") or "")
         if not is_ready_group(label):
@@ -802,6 +821,34 @@ def self_test() -> int:
         not any("n1" in e for e in errors),
     )
 
+    with tempfile.TemporaryDirectory() as tmp:
+        scratch_root = Path(tmp) / ".scratch"
+        (scratch_root / "feature" / "issues").mkdir(parents=True)
+        (scratch_root / "feature" / "issues" / "01-x.md").write_text(
+            "x\n", encoding="utf-8"
+        )
+        retired_dir = scratch_root / "retired" / "feature" / "issues"
+        retired_dir.mkdir(parents=True)
+        (retired_dir / "02-y.md").write_text("y\n", encoding="utf-8")
+        stale_board = clean_board.replace(
+            "| feature/issues/01-x.md | x | merged (#10) |",
+            "| feature/issues/01-x.md | x | ready |\n"
+            "| feature/issues/02-y.md | y | ready |\n"
+            "| feature/issues/03-z.md | z | ready |",
+        )
+        errors, _ = inspect(stale_board, pr_lookup=lookup, scratch_root=scratch_root)
+        check(
+            "stale frontier rows with retired or missing ticket files error",
+            any("feature/issues/02-y.md" in e and "retired/" in e for e in errors)
+            and any("feature/issues/03-z.md" in e and "missing" in e for e in errors)
+            and not any("feature/issues/01-x.md" in e for e in errors),
+        )
+        errors, _ = inspect(clean_board, pr_lookup=lookup, scratch_root=scratch_root)
+        check(
+            "merged frontier row exempt from active-ticket check",
+            not any("feature/issues/01-x.md" in e for e in errors),
+        )
+
     bogus_ref_board = clean_board.replace(
         "| ticket 02 | worker in flight PR #11 |",
         "| ticket 02 | unblocked per Cargo #12516 (PR #11 work in flight) |",
@@ -957,6 +1004,7 @@ def main(argv: list[str] | None = None) -> int:
         mtime_ms=mtime_ms,
         now_ms=int(time.time() * 1000),
         pr_lookup=None if args.no_gh else lookup,
+        scratch_root=path.parent if path.parent.name == ".scratch" else None,
     )
     print(f"board-hygiene: {path}")
     if not errors and not warnings:

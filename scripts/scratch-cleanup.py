@@ -3,7 +3,9 @@
 
 Retention rules (also printed by --help):
 - Ephemeral (removable with --apply): top-level regular files in `.scratch`
-  matching `pr-body.md` or `pr-body-<slug>.md` (PR body drafts).
+  matching `pr-body.md` / `pr-body-<slug>.md` (PR body drafts),
+  `pr-*-comment*.md` (PR closeout/comment drafts), or
+  `pr-create-*.json` (PR create payload drafts).
 - Protected (never deleted): `board.md`, `inbox/`, `PROMPTS.md`, `prompts/`,
   `notes.md`, `notes/`, `briefs/`, `spec.md`, `todo-fold-receipt.json`, and
   top-level feature directories containing `issues/` or `spec.md` (active
@@ -35,6 +37,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRATCH_NAME = ".scratch"
 PR_BODY_RE = re.compile(r"^pr-body(?:-[A-Za-z0-9._-]+)?\.md$")
+PR_COMMENT_RE = re.compile(r"^pr-[A-Za-z0-9._-]+-comment(?:-[A-Za-z0-9._-]+)?\.md$")
+PR_CREATE_RE = re.compile(r"^pr-create(?:-[A-Za-z0-9._-]+)?\.json$")
 PROTECTED_NAMES = {
     "board.md",
     "prompts.md",
@@ -44,7 +48,7 @@ PROTECTED_NAMES = {
 }
 PROTECTED_DIRS = {"inbox", "prompts", "notes", "briefs"}
 RETENTION_HELP = """retention rules:
-  ephemeral   top-level .scratch/pr-body.md or .scratch/pr-body-<slug>.md (deleted with --apply)
+  ephemeral   top-level .scratch/pr-body*.md, pr-*-comment*.md, pr-create-*.json drafts (deleted with --apply)
   protected   board.md, inbox/, PROMPTS.md, prompts/, notes.md, notes/, briefs/,
               spec.md, todo-fold-receipt.json, and feature dirs with issues/ or spec.md
   unrecognized  everything else (never deleted; reported for manual review)"""
@@ -62,7 +66,9 @@ def classify_entry(path: Path) -> str:
     lower = name.lower()
     if path.is_symlink():
         return "unrecognized"
-    if path.is_file() and PR_BODY_RE.match(name):
+    if path.is_file() and (
+        PR_BODY_RE.match(name) or PR_COMMENT_RE.match(name) or PR_CREATE_RE.match(name)
+    ):
         return "ephemeral"
     if path.is_dir():
         if lower in PROTECTED_DIRS:
@@ -202,6 +208,9 @@ def self_test() -> int:
         files = {
             "pr-body-demo.md": "draft\n",
             "pr-body.md": "draft\n",
+            "pr-695-closeout-comment.md": "comment\n",
+            "pr-696-comment.md": "comment\n",
+            "pr-create-demo.json": "{}\n",
             "board.md": "board\n",
             "PROMPTS.md": "prompts\n",
             "notes.md": "notes\n",
@@ -234,8 +243,15 @@ def self_test() -> int:
             link_supported = False
         classified = classify(scratch)
         check(
-            "ephemeral classification is PR body drafts only",
-            [p.name for p in classified.ephemeral] == ["pr-body-demo.md", "pr-body.md"],
+            "ephemeral classification covers PR body/comment/create drafts",
+            [p.name for p in classified.ephemeral]
+            == [
+                "pr-695-closeout-comment.md",
+                "pr-696-comment.md",
+                "pr-body-demo.md",
+                "pr-body.md",
+                "pr-create-demo.json",
+            ],
             [p.name for p in classified.ephemeral],
         )
         check(
@@ -282,7 +298,14 @@ def self_test() -> int:
             p.relative_to(scratch).as_posix(): p.read_bytes()
             for p in scratch.rglob("*")
             if p.is_file()
-            and p.relative_to(scratch).parts[0] not in {"pr-body-demo.md", "pr-body.md"}
+            and p.relative_to(scratch).parts[0]
+            not in {
+                "pr-695-closeout-comment.md",
+                "pr-696-comment.md",
+                "pr-body-demo.md",
+                "pr-body.md",
+                "pr-create-demo.json",
+            }
         }
 
         def preserved() -> bool:
@@ -329,11 +352,18 @@ def self_test() -> int:
         check(
             "apply failure reports error, keeps failed draft, deletes the rest",
             rc == 1
-            and calls == ["pr-body-demo.md", "pr-body.md"]
+            and calls
+            == [
+                "pr-695-closeout-comment.md",
+                "pr-696-comment.md",
+                "pr-body-demo.md",
+                "pr-body.md",
+                "pr-create-demo.json",
+            ]
             and (scratch / "pr-body-demo.md").is_file()
             and not (scratch / "pr-body.md").exists()
             and "failed to delete" in err
-            and "deleted=1 failed=1" in out,
+            and "deleted=4 failed=1" in out,
             f"rc={rc} calls={calls} err={err} out={out}",
         )
         check(
