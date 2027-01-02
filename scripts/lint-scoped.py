@@ -1385,12 +1385,13 @@ def strip_js_comments(text: str) -> str | None:
                     break
                 j += 1
             op = text[i:j]
+            op_gap_nl = gap_nl
             flush()
             out.append(op)
             i = j
             postfix = (
                 op in ("++", "--") and prev in _JS_EXPR_END | {")", "}", ")_ctrl"}
-            ) or (op == "!" and _js_postfix_bang_prev(prev, prev_ident, gap_nl))
+            ) or (op == "!" and _js_postfix_bang_prev(prev, prev_ident, op_gap_nl))
             if postfix:
                 prev = "postfix"
             else:
@@ -2652,6 +2653,8 @@ def self_test() -> int:
     )
     red_bang_a = "function f(){ return !/=[//]/.test(s); foo(); }\n"
     red_bang_b = red_bang_a.replace("foo();", "bar();")
+    red_asi_bang_a = "const a = foo\n!/[//]/.test(s); good();\n"
+    red_asi_bang_b = red_asi_bang_a.replace("good();", "evil();")
     red_tpl_bang_a = "const t = `${typeof !/}/.test(s) + `//foo`}`;\n"
     red_tpl_bang_b = red_tpl_bang_a.replace("//foo", "//bar")
     red_dot_comment_a = "if (obj./*c*/return / (a / b)) /=[//]/.test(s); foo();\n"
@@ -2660,6 +2663,8 @@ def self_test() -> int:
         "js: prefix bang and comment between dot/property keep code differences",
         strip_js_comments(red_bang_a) is not None
         and strip_js_comments(red_bang_a) != strip_js_comments(red_bang_b)
+        and strip_js_comments(red_asi_bang_a) is not None
+        and strip_js_comments(red_asi_bang_a) != strip_js_comments(red_asi_bang_b)
         and strip_js_comments(red_tpl_bang_a) is not None
         and strip_js_comments(red_tpl_bang_a) != strip_js_comments(red_tpl_bang_b)
         and strip_js_comments(red_dot_comment_a) is not None
