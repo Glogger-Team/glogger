@@ -509,7 +509,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### advancementtables.json
 
-- **Entries:** 592 | **Key format:** String | **Total fields:** 251 (Level_01 through Level_250)
+- **Entries:** 592 | **Key format:** String | **Total fields:** 251 (Level_01 through Level_250 + Keywords)
 - **Parser:** [`advancement_tables.rs`](../../src-tauri/src/game_data/advancement_tables.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 

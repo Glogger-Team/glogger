@@ -2729,10 +2729,19 @@
     "status": "GAPS FOUND",
     "total_entries": 37,
     "total_cdn_fields": 3,
-    "parsed_fields_detected": 1,
-    "missing_count": 2,
-    "likely_truly_missing": 2,
+    "parsed_fields_detected": 0,
+    "missing_count": 3,
+    "likely_truly_missing": 3,
     "missing_fields": {
+      "AdjacentAreas": {
+        "count": 37,
+        "pct": 100.0,
+        "types": [
+          "array<empty>",
+          "array<string>"
+        ],
+        "likely_missing": true
+      },
       "FriendlyName": {
         "count": 37,
         "pct": 100.0,
