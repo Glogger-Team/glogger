@@ -194,9 +194,9 @@ describe("cooksHelperStore recipe derivation", () => {
         food(11, "Bread", { food_level: 1 }),
       ],
       [
-        recipe(1, "Zeta", [10], { skill: "Cooking", skill_level_req: 5 }),
-        recipe(2, "Alpha", [11], { skill: "Baking", skill_level_req: 2 }),
         recipe(3, "Mid", [12], { skill: "Cooking", skill_level_req: 1 }),
+        recipe(2, "Alpha", [11], { skill: "Baking", skill_level_req: 2 }),
+        recipe(1, "Zeta", [10], { skill: "Cooking", skill_level_req: 5 }),
       ],
     );
 
