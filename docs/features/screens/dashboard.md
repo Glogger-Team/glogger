@@ -76,26 +76,37 @@ Each widget is documented in its own file under `dashboard/`:
 |--------|------|-------------|
 | [Status](dashboard/widget-status.md) | Small | Server/game time, moon phase, weather, currencies |
 | [Live Skill Tracking](dashboard/widget-skill-tracking.md) | Large | Session XP gains per skill |
+| XP Rate | Small | Live prodigy XP rate and progress |
+| Combat Wisdom | Medium | Session Combat Wisdom earned and monster history/cooldowns |
+| [Zone NPCs](dashboard/widget-current-zone.md) | Medium | Area + NPCs with favor ranks |
 | [Items Incoming](dashboard/widget-items-incoming.md) | Medium | Loot, crafts, summoned items |
 | [Councils](dashboard/widget-councils.md) | Medium | Gold/council currency changes |
-| [Current Zone](dashboard/widget-current-zone.md) | Medium | Area + NPCs with favor ranks |
+| Vendor Councils | Medium | Vendor gold summary across tracked vendors, grouped by item type category; active-character or cross-character aggregate view |
 | [Notes](dashboard/widget-notes.md) | Medium | Personal checklist (localStorage) |
-
 | [Critical Resources](dashboard/widget-critical-resources.md) | Small | Tracked item quantities |
 | [Statehelm Gifts](dashboard/widget-statehelm-summary.md) | Medium | Weekly gift progress summary |
+| Statehelm Gift Planner | Small | Remaining weekly gift counts with planner link |
 | [Watchword Alerts](dashboard/widget-watchword-alerts.md) | Medium | Recent watchword match feed |
+| [Death Tracker](dashboard/widget-death-tracker.md) | Medium | Recent deaths, rez tracking, top rezzers |
 | [Recipe Items](dashboard/widget-recipe-items.md) | Medium | Recipe scrolls/skill books in inventory, classified by learnability |
 | [Item Trends](dashboard/widget-item-trends.md) | Medium | Pinned item quantity history: latest totals, 30-day net, compact chart |
 | Gift Watcher | Medium | Monitors inventory for items matching watched NPCs' gift preferences |
 | Teleport Machine Codes | Medium | Searchable lookup for ~190 teleportation machine codes across 14 zones, grouped by zone/destination |
 | [Milking Timers](dashboard/widget-milking-timers.md) | Small | Player-to-player milking leaderboards ("Players Milked", "Milked By") + "Self Milked" counter from Chat.log. The NPC-cow cooldown Timers tab was removed 2026-11-21 (only the self row had a live writer). |
 | Mushroom Farming | Large | Moon-phase-aware mushroom reference table with level, grow time, substrates, and extra/reduced yield highlighting |
-| Stat Tracker | Small | Configurable display of player attributes and computed stats. Gear icon opens config to search and add/remove tracked stats. Defaults: Total Skill Levels, Combat XP Earned Mod, Crafting XP Earned Mod, Max Inventory Size. Updates live as attributes change. |
 | [Words of Power](dashboard/widget-words-of-power.md) | Medium | Auto-captures words of power when crafted, grouped by power name with age counters, click-to-copy, and manual add/remove. |
 | Timers | Small | Countdown timers with add/pause/resume/restart/remove. Flexible duration input, preset quick-start buttons with configurable presets. Persisted via SQLite (`user_timers` table) with localStorage write-through cache. Timers scoped per character/server. Expired timers pulse red. |
+| [Trip Planner](dashboard/widget-trip-planner.md) | Medium | Zone-to-zone route planner with teleport-aware solver |
+| [Turn-in Planner](dashboard/widget-turn-in-planner.md) | Medium | Batched turn-in routes for quests and work orders with ready and production modes |
+| Almanac of Corruption | Small | Harvest almanac: today's focus and kill history |
 | Recurring Events | Small | Calendar-based recurring event timers with countdowns. Supports daily, weekly, biweekly (with anchor date), and monthly recurrence. Events auto-advance and sort by next occurrence. Imminent events (<1h) highlighted. Persisted via useViewPrefs. |
-| Garden Almanac | Small | Parses GardeningAlmanac book content, extracts current and upcoming crop bonus events. Shows ItemInline/AreaInline display, countdown timer, upcoming events list. Data stored in `garden_almanac` table. |
-| Vendor Councils | Medium | Vendor gold summary across all tracked vendors, grouped by item type category (Armor, Weapons, Jewelry, Skins, Potions, Food). Shows per-vendor gold remaining with color-coded ratios, reset timers, and category/grand totals. Toggle between active character and cross-character aggregate view. |
+| Gardening Almanac | Small | Parses GardeningAlmanac book content, extracts current and upcoming crop bonus events. Shows ItemInline/AreaInline display, countdown timer, upcoming events list. Data stored in `garden_almanac` table. |
+| Hoplology | Small | Studied-item tracker with cooldowns and inventory/storage matches |
+| Casino Roulette | Medium | Roulette spin outcomes from chat lines (outcomes only — bets/payouts are never logged) |
+| Arena | Medium | Arena fight tracker, H2H predictor, and betting P&L |
+| Boss Kill Timers | Medium | Session boss/named-kill timers with gap estimates |
+
+> `StatTrackerWidget.vue` exists under `widgets/` but is not registered in `DASHBOARD_WIDGETS`.
 
 ## Adding a New Widget
 

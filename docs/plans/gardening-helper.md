@@ -2,29 +2,28 @@
 
 Real-time garden plot tracking with inventory integration, complementary to the almanac widget.
 
-## Data Source
+## Status
 
-`EntityDescriptionUpdated` events from [player_event_parser.rs](../../src-tauri/src/player_event_parser.rs) provide per-plot state:
+Phase 0 (almanac widget) is shipped. Phase 1 is **blocked on a report/export field carrying per-plot garden state** (plot id, crop, growth/water/harvest state, area). The live client's verbose `Player.log` `EntityDescriptionUpdated` stream went dark 2026-10-21 and its parser was removed — do not resurrect Player.log tracking.
 
-- **entity_id**: persistent per plot, enables lifecycle tracking
-- **name**: state prefix + crop (e.g., "Ripe Onion", "Thirsty Barley")
-- **description**: human-readable state ("This barley needs water!")
-- **action**: interaction verb ("Water Barley", "Harvest Potato")
-- **appearance**: crop visual + Scale factor (correlates with growth progress)
+## Data Source (waiting on export/report field)
 
-State machine: Thirsty → Growing → Hungry → Growing → Ripe
+When an export field lands, each plot row needs:
 
-## Coordinator Handler
+- **plot entity/id**: persistent per plot, enables lifecycle tracking
+- **crop name** (e.g., "Ripe Onion", "Thirsty Barley")
+- **state**: Thirsty → Growing → Hungry → Growing → Ripe
+- **action/interaction hint** ("Water Barley", "Harvest Potato") if exposed
+- **growth/scale** (correlates with progress) if exposed
+- **area name**
 
-Add `EntityDescriptionUpdated` match arm in [game_state.rs](../../src-tauri/src/game_state.rs). Parse crop name from action field, classify state from description, extract scale from appearance. Upsert into `garden_plots` table.
+## Backend Persistence Plan (blocked)
 
-## Data Model
-
-`garden_plots` table (migration): character, server, entity_id (PK), crop_name, state, action, scale, area_name, first_seen_at, last_updated_at.
+When the source field exists, ingest export rows into a `garden_plots` table (character, server, plot id, crop_name, state, action, scale, area_name, first_seen_at, last_updated_at) and expose a `get_garden_plots` Tauri command. The report import replaces the per-character slice; no live event handler is planned.
 
 ## Inventory Integration
 
-Query `game_state_inventory` for gardening items (seeds, fertilizer, water) filtered by CDN keywords or name patterns. Cross-reference: thirsty plots → water count, hungry plots → fertilizer count.
+Query `game_state_inventory` (and storage) for gardening items (seeds, fertilizer, water) filtered by CDN keywords or name patterns. Cross-reference: thirsty plots → water count, hungry plots → fertilizer count.
 
 ## UI: Dashboard Widget
 
@@ -52,10 +51,10 @@ Medium-size widget with:
 - `GardenAlmanacWidget.vue` registered as "Gardening" in dashboardWidgets.ts
 - Shows active bonuses with countdown timers, upcoming events, and empty-state prompt
 
-### Phase 1: Backend event handling + persistence
+### Phase 1: Backend export ingest + persistence (BLOCKED — needs export plot-state field)
 
-- EntityDescriptionUpdated handler in game_state.rs
-- Garden state classification function
+- Export/report source carrying garden plot state (no Player.log `EntityDescriptionUpdated` source)
+- Garden state classification
 - Migration for garden_plots table
 - `get_garden_plots` Tauri command
 
@@ -80,7 +79,7 @@ Medium-size widget with:
 
 ## Key Files
 
-- [game_state.rs](../../src-tauri/src/game_state.rs) — add EntityDescriptionUpdated handler
-- [migrations.rs](../../src-tauri/src/db/migrations.rs) — garden_plots table
-- [game_state_commands.rs](../../src-tauri/src/db/game_state_commands.rs) — new commands
-- [capture-analysis-results.md](../../docs/architecture/capture-analysis-results.md) — state machine documentation
+- [game_state.rs](../../src-tauri/src/game_state.rs) — game-state storage/schema conventions
+- [migrations.rs](../../src-tauri/src/db/migrations.rs) — garden_plots table (future)
+- [game_state_commands.rs](../../src-tauri/src/db/game_state_commands.rs) — new commands (future)
+- [capture-analysis-results.md](../architecture/capture-analysis-results.md) — historical capture analysis

@@ -4,13 +4,13 @@ Open backlog only — not a merge log and not a tombstone. This file holds only 
 
 > **Signal contract (2026-11-03):** the 10/21 client removed verbose `LocalPlayer:` events from Player.log — that stream is dark and not coming back. Replacements arrive via richer character-report exports (Chat.log and game-written `Books/` files remain supported sources). Entries say *report-gated* where they wait on a new report field; do not resurrect log-only trackers.
 
-Pruned to open-only and validated against `main` `0e0fde0f` on 2026-12-29 (ticket 08). Table census (42 `DataTable` instances / 33 files) now lives as constants in `scripts/check-grid-standards.py`, not here.
+Pruned to open-only; last revalidated against `main` `8e981739` on 2027-01-02 (drift sweep). Table census (42 `DataTable` instances / 33 files) now lives as constants in `scripts/check-grid-standards.py`, not here.
 
 ## Report-gated / blocked on game export fields
 
 - [ ] Current gear display — **report-gated.** Waits on a per-slot equipped-item field in the Storage report (report already carries full inventory; only worn-vs-carried is missing). `get_equipped_gear_candidates` (`build_planner_commands.rs`) infers worn from `durability.is_some()` as a heuristic precedent. Shipped mitigation: picker remembers confirmed slot→item choices, applied automatically only to newly created presets. **Unblocks when:** per-slot equipped field lands. **Effort: unknown (game) + Small | Impact: Medium**
 - [ ] Build planner: import currently set skills from skill bars / sidebar — **report-gated.** Export carries skill levels/known abilities but no active-skill pair or bar/sidebar slots; do not fabricate bars from known abilities or `CurrentStats.BOOST_SKILL_*`. **Unblocks when:** export carries active-skill IDs + slot assignments. **Effort: unknown (game) + Medium | Impact: Medium**
-- [ ] Gardening helper Phase 1 (plot tracker) — see `docs/plans/gardening-helper.md` (Phase 0 almanac shipped; its Phase 1 still names the dead `EntityDescriptionUpdated` handler — rewrite toward export plot state when scheduled). Missing: `garden_plots` source, `get_garden_plots` command, widget tab. **Unblocks when:** an export gains garden-plot state (area, crop, growth stage). **Effort: Medium | Impact: High**
+- [ ] Gardening helper Phase 1 (plot tracker) — see `docs/plans/gardening-helper.md` (Phase 0 almanac shipped; plan rewritten 2027-01-02 to wait on an export plot-state field). Missing: `garden_plots` source, `get_garden_plots` command, widget tab. **Unblocks when:** an export gains garden-plot state (area, crop, growth stage). **Effort: Medium | Impact: High**
 - [ ] Nightmare cave challenge door tracker — **report-gated.** Waits on a static challenge-door identifier in fixtures/CDN/a report, not a stream. Actionable research: `effect_12602/12603/12605/12606/12607/12608/12609` (`SpawnPremonition`-keyworded) in `docs/CDN-full-examples/effects.json`. **Effort: Large | Impact: Medium**
 - [ ] Gift planner: exclude items marked as part of an in-game loadout — **report-gated.** No export/CDN field carries loadout membership (verified 2026-12-03 across 30 reports + `items.json`); armor-material keywords are a different concept and must NOT be used as a proxy. Decision: WAIT over approximations. Desired shape: a toggle excluding loadout-marked items. **Effort: Small-Medium + unknown (game) | Impact: Medium** — Suspects: `cdn_commands.rs` (`match_storage_gifts`), `useStatehelmPlanner.ts`, `StatehelmView.vue`.
 - [ ] Vendor purchase receipts — **report-gated.** Revives only if the Character export gains a purchase log (item, qty, price, timestamp). Surviving shipped signal: per-NPC `councils_spent_at_vendor` snapshot anchor (`character_commands.rs`). **Effort: Medium | Impact: Medium**
@@ -26,11 +26,10 @@ Pruned to open-only and validated against `main` `0e0fde0f` on 2026-12-29 (ticke
 - [ ] Interactive zone maps: custom markers — per-character user markers (farming spots, gathering routes, personal notes). **Effort: Medium | Impact: Medium** — Suspects: `docs/plans/interactive-maps.md`.
 - [ ] Trip zone-graph Winter Nexus and dungeon-hub portal modeling — resolve the live-data mismatch (`AreaCave2` carries Winter Nexus NPCs/quests and Fae/Kur/Eltibule/Sun Vale/Serbule landmark exits, while `AreaPlanes` is "Existential Planes" adjacent Statehelm and is the graph's historical `AREA_WINTER_NEXUS` proxy); split `AreaPlanes` from the Winter Nexus proxy before modeling the live `AreaPlanes`↔Statehelm edge (bridging it would fabricate 2-hop Statehelm↔Sun Vale/Fae Realm routes), and decide whether to model `AreaCave2` hub portals and `AreaPlanes` unstable/return portals as overworld edges. Documented gaps: `docs/features/trip-routing.md` Known edge gaps. **Effort: Medium | Impact: Low-Medium** — Suspects: `zone_graph.rs` (`OVERWORLD_EDGES`, `SUBZONE_PARENTS`), `docs/features/trip-routing.md`.
 - [ ] Multi-currency trends view — Economics `CurrencyTrendsView`: currency picker (`CURRENCY_DISPLAY_ORDER`), date range selector, line chart (`VueUiXy`) over `currency_quantity_history` for non-council currencies and all-currency trends (the shipped council wealth view covers councils only; `docs/plans/owned-quantity-tracking.md` Trend UI (planned)). **Effort: Medium | Impact: High** — Suspects: `docs/plans/owned-quantity-tracking.md`, new Economics trend view.
-- [ ] In-app help content: core screens — help content and `helpKey` wiring for Character (9 sub-tabs), Crafting (9), Economics (4), Inventory (3) (plan Phase 3). **Effort: Medium | Impact: Medium** — Suspects: `docs/plans/in-app-help.md`, `src/help/`.
-- [ ] In-app help content: remaining screens — Chat Logs (9 sub-tabs), Search, Settings, Data Browser (11 browser types), Surveying (plan Phase 4). **Effort: Medium | Impact: Medium** — Suspects: `docs/plans/in-app-help.md`, `src/help/`.
+- [ ] In-app help content: core screens — help content and `helpKey` wiring for Character (9 sub-tabs), Crafting (9), Economics (5), Inventory (3) (plan Phase 3). **Effort: Medium | Impact: Medium** — Suspects: `docs/plans/in-app-help.md`, `src/help/`.
+- [ ] In-app help content: remaining screens — Chat Logs (11 sub-tabs), Search, Settings, Data Browser (14 browser types), Surveying (plan Phase 4). **Effort: Medium | Impact: Medium** — Suspects: `docs/plans/in-app-help.md`, `src/help/`.
 - [ ] In-app help polish — first-visit pulse indicator on the `?` button and a "Show tips on first visit" Settings toggle (plan Phase 5). **Effort: Small | Impact: Low-Medium** — Suspects: `docs/plans/in-app-help.md`, `PaneLayout.vue`.
-- [ ] End-user usage docs for screens — add the end-user "how to use" half to `docs/features/screens/` (70 dev-reference files, 0 usage headings). **Effort: Medium | Impact: Medium** — Suspects: `docs/features/screens/`.
-- [ ] Reevaluate test suite — broad "what tests make sense" review still open (census 2026-12-18: 81 Rust test files, 3 `#[ignore]`; 22 frontend helper test files). **Effort: Large | Impact: Medium**
+- [ ] End-user usage docs for screens — add the end-user "how to use" half to `docs/features/screens/` (71 dev-reference files, 0 usage headings). **Effort: Medium | Impact: Medium** — Suspects: `docs/features/screens/`.
 
 ## Product ideas (user requests, 2026-12-15)
 
@@ -55,8 +54,6 @@ Pruned to open-only and validated against `main` `0e0fde0f` on 2026-12-29 (ticke
 ## Inbox fold 2026-12-29
 
 - [ ] Scope user-level `~/.omp/agent/review-hygiene.md` "Surgical edits" bullet to shared/concurrent writers or after an edit failure — it still states the unconditional one-edit-per-hunk / never-batch-two-edits rule while `docs/agents/workflow-contract.md:105` now scopes it and points there; align the external file to remove the pointer-target contradiction. **Effort: Low | Impact: Low** — Suspects: `~/.omp/agent/review-hygiene.md` (user-level, outside repo).
-
-## Inbox fold 2026-12-30
 
 ## Inbox fold 2027-01-02
 

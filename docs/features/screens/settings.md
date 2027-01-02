@@ -14,28 +14,36 @@ Two-column layout with vertical tab navigation on the left and content area on t
 ## Tabs
 
 ### General
+
 **`GeneralSettings.vue`** — Core configuration: game data path, startup behavior, timestamp display format, crafting options.
 
 ### App Settings
+
 **`AppSettingsTab.vue`** — Application-level preferences.
 
 ### Chat Logs
+
 **`ChatLogsSettings.vue`** — Chat log file configuration and parsing options. Receives `parsing` and `error` props from the app root.
 
 ### Notifications
+
 **`NotificationsSettings.vue`** — Notification preferences.
 
 ### User Data
+
 **`UserDataSettings.vue`** — Character data management: JSON imports (character export, VIP inventory), data export/purge.
 
 ### Game Data
+
 **`GameDataSettings.vue`** — CDN data configuration and cache management.
 
 ### Advanced
-**`AdvancedSettings.vue`** — Power-user features: log reparsing, database statistics, CDN rebuild, data purging. See [advanced-settings.md](../advanced-settings.md) for details.
 
-### Game State (Dev Only)
-**`GameStateDebug.vue`** — Live game state inspection. Only visible when dev mode is enabled.
+**`AdvancedSettings.vue`** — Developer Mode, Data Browser preferences (raw JSON, unobtainable items, history size), Character Report Watching, and dev-only Chat-Log Replay. Database statistics/purges/backups live in **User Data**; CDN refresh/rebuild lives in **Game Data**. See [advanced-settings.md](../advanced-settings.md) for details.
+
+### Game State
+
+**`GameStateDebug.vue`** — Live game state inspection. Visible when dev mode is **off** (hidden while dev mode is on because the Dev Panel exposes the Game State inspector).
 
 ## Architecture
 

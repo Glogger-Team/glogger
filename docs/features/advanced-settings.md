@@ -1,215 +1,46 @@
-# Advanced Settings Guide
+# Advanced Settings
 
 ## Overview
 
-The Advanced tab in Settings provides power-user features for managing the database and handling old log files.
+The **Advanced** tab in Settings (`src/components/Settings/AdvancedSettings.vue`) holds developer, Data Browser, and report-watching preferences. Database statistics, backups, purges, and CDN actions live on separate Settings tabs:
+
+- **User Data** (`UserDataSettings.vue`) — record counts, backup/export, auto-purge, manual purges, report import.
+- **Game Data** (`GameDataSettings.vue`) — CDN version, force refresh/rebuild, auto-update.
+
+See [settings.md](screens/settings.md) for the tab list and [settings-file.md](../architecture/settings-file.md) for the settings file layout.
 
 ## Features
 
-### 1. Parse Old Logs
+### Developer Mode
 
-Parse historical log files without watching them in real-time. Useful for:
-- Importing data from backup logs
-- Processing logs from different characters
-- Analyzing past game sessions
+- **Enable Developer Mode** — reveals beta features, experimental tools, and extra debugging information throughout the app. Off by default.
+- See [dev-mode.md](dev-mode.md) for the Dev Panel, game-state inspector, and Debug Capture workflow.
 
-**How to use:**
-1. Select the log file in the General tab
-2. Switch to Advanced tab
-3. Click "Parse Selected Log File"
+### Data Browser
 
-**Date handling:** Player.log lines carry only `HH:MM:SS` (no date). The solo reparse path uses the file's modification time (converted to UTC) as the date for all events. Dual-log replay derives the date from the chat log filename / first chat timestamp instead. If you copy a Player.log between machines in a way that clobbers the mtime, the resulting rows will be dated accordingly — use dual-log replay (paired with the matching chat log) whenever possible for an authoritative date. See [time.md](../architecture/time.md) for the full rules.
+- **Show Raw JSON in Data Browser** — displays raw JSON at the bottom of each entity's detail view (default off).
+- **Show Unobtainable Items** — includes entries tagged `Lint_NotObtainable` / `Lint_NotLearnable` in search results, Data Browser views, and the build planner.
+- **History size** — maximum number of recently viewed entries kept in Data Browser history (5–200).
 
-Survey-session start/end times are always recomputed from the first and last attributed event timestamps on session end, so reparsed sessions land with accurate bounds regardless of when the end actually fires.
+### Character Report Watching
 
-### 2. Database Statistics
+- **Auto-ingest new character reports** — imports new character exports automatically. Reports are detected immediately via a Chat.log save announcement; polling (`Check interval`, 5–300 seconds) is the fallback for reports created while the app was closed.
 
-View real-time statistics about your local database:
+### Chat-Log Replay (Dev Mode Only)
 
-**Size Information:**
-- **Total Size**: Complete database file size on disk
-- **CDN Data**: Space used by game data cache (items, recipes, etc.)
-- **Player Data**: Space used by your tracked data (prices, sales, surveys)
+Visible only when Developer Mode is enabled. `Chat-Log Replay` re-parses a selected `Chat.log` and re-emits its chat events for debugging. It is a **preview only** — it never writes to the database, so it is not a backfill. Character/server identity comes from the log's own login lines. Progress and parse results are shown inline.
 
-**Record Counts:**
-- Market price observations
-- Sales transactions
-- Survey sessions
-- Event log entries
+## Related Tabs
 
-Click "Refresh Statistics" to update the numbers.
-
-### 3. Force CDN Table Rebuild
-
-Rebuilds all CDN-derived database tables from the currently loaded JSON data.
-
-**When to use:**
-- Database corruption suspected in CDN tables
-- After manual database modifications
-- To fix data inconsistencies
-
-**What it does:**
-- Clears all CDN tables (items, recipes, skills, NPCs, quests)
-- Repopulates from in-memory game data
-- Does NOT affect player data
-
-**Safety:** Your player data (market prices, sales, surveys) is never touched.
-
-### 4. Player Data Cleanup
-
-Two options for managing player data storage:
-
-#### Purge Old Data
-
-Delete records older than a specified number of days.
-
-**Affects:**
-- Market prices
-- Sales history
-- Survey sessions
-- Event log
-
-**Steps:**
-1. Enter number of days (e.g., 90)
-2. Click "Purge Old Data"
-3. Review deletion summary
-4. Database is automatically compacted (VACUUM)
-
-**Example:** Setting 90 days will delete all records with timestamps before 90 days ago.
-
-#### Purge ALL Player Data
-
-Permanently delete all player data from the database.
-
-**Safety mechanism:** Must check confirmation checkbox to enable button.
-
-**Affects:**
-- All market prices
-- All sales history
-- All survey sessions
-- All event logs
-
-**Does NOT affect:**
-- CDN data (items, recipes, skills, NPCs)
-- Application settings
-- Log file paths
-
-### 5. Auto-Purge Settings
-
-Automatically delete old data when the application starts.
-
-**Configuration:**
-- Enable/disable auto-purge
-- Set age threshold (default: 90 days)
-
-**Behavior:**
-- Runs on every app startup
-- Silently deletes old records
-- Logs deletions to console
-- Skips if no old data found
-
-**Use cases:**
-- Keep database size manageable
-- Only track recent market trends
-- Automatic maintenance without manual intervention
-
-**Default:** Disabled (never purges automatically)
-
-## Best Practices
-
-### Regular Maintenance
-
-**Every 1-3 months:**
-1. Check database statistics
-2. Purge data older than your analysis window (e.g., 90 days for market trends)
-3. Review disk space usage
-
-### Before Major Updates
-
-1. Export important data (if you've added export functionality)
-2. Note your current CDN version
-3. After update, verify data integrity with statistics
-
-### Troubleshooting
-
-**Database growing too large:**
-- Enable auto-purge with appropriate days setting
-- Manually purge old data
-- Check if event logging is too verbose
-
-**CDN data seems incorrect:**
-1. Check CDN version in General tab
-2. Force refresh CDN data (General tab)
-3. Force rebuild CDN tables (Advanced tab)
-4. Verify statistics show correct counts
-
-**Player data disappeared:**
-- Check if auto-purge is enabled with short timeframe
-- Verify purge wasn't accidentally triggered
-- Check database statistics for record counts
-
-## Technical Details
-
-### Database Operations
-
-**Purge Performance:**
-- Uses indexed queries for fast deletion
-- VACUUM reclaims disk space
-- May take longer with large datasets (1M+ records)
-
-**CDN Rebuild:**
-- Transactional (all-or-nothing)
-- Takes 1-5 seconds depending on data size
-- Safe to run multiple times
-
-**Statistics Query:**
-- Uses SQLite's `dbstat` table for size calculations
-- Real-time counts via `SELECT COUNT(*)`
-- Minimal performance impact
-
-### Data Retention
-
-**Market Prices:**
-- Typically 100-1000 records per frequently tracked item
-- 90 days ≈ reasonable for trend analysis
-- 365 days ≈ full year of historical data
-
-**Sales History:**
-- Depends on your trading volume
-- Most players: 50-500 sales/month
-- High-volume traders: 1000+ sales/month
-
-**Survey Sessions:**
-- Each session: 1 row + N survey results + M loot items
-- Active surveyors: 10-50 sessions/week
-- Storage impact usually minimal
-
-**Event Log:**
-- Most flexible/variable
-- Depends on what events you log
-- Can grow quickly if logging verbose events
+- **Auto-Purge / Manual Purge / Backup** — User Data tab (`auto_purge_enabled` / `auto_purge_days` persist through the backend settings file, not browser localStorage).
+- **Force CDN Rebuild / Force Refresh** — Game Data tab.
+- **Log reparsing** — the retired Player.log pipeline and its manual parse/dual-log replay tools are gone; Chat.log backfill remains in the Chat Logs settings.
 
 ## Settings Storage
 
-Auto-purge settings are stored in browser localStorage:
-- `autoPurgeEnabled`: boolean
-- `autoPurgeDays`: number
+Settings are managed by `settingsStore` (Pinia) and persisted to `settings.json` through the Rust settings backend (`src-tauri/src/settings.rs`). See [settings-file.md](../architecture/settings-file.md) for the schema and manual-editing notes.
 
-These persist across app restarts and are independent of the database.
+## Safety
 
-## Safety Features
-
-1. **Confirmation required** for purge-all operation
-2. **Player data isolated** from CDN data
-3. **Transactional operations** prevent partial updates
-4. **VACUUM after purge** to reclaim space safely
-5. **Error messages** show specific failure reasons
-
-## Future Enhancements
-
-Potential features:
-- Export player data to CSV/JSON before purge
-- Selective purge by data type (e.g., only market prices)
-- Scheduled purges (not just on startup)
-- Data archiving (move to separate file instead of delete)
-- Backup/restore functionality
+- Raw-JSON and unobtainable-item toggles only affect Data Browser/debug display.
+- Destructive operations (purge all, CDN rebuild) live on their own tabs and require explicit confirmation or warning styling.

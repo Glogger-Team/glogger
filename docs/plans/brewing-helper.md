@@ -41,7 +41,7 @@ for the raw investigation data that informed this plan.
     - [Liquor aging](#liquor-aging)
     - [Schema addition](#schema-addition)
     - [Considerations](#considerations-1)
-  - [10. Phase 6 — Live brew tracking (Player.log)](#10-phase-6--live-brew-tracking-playerlog)
+  - [10. Phase 6 — Live brew tracking (blocked: Player.log stream dark)](#10-phase-6--live-brew-tracking-blocked-playerlog-stream-dark)
     - [Event sequence to detect](#event-sequence-to-detect)
     - [Tasks](#tasks-3)
     - [Considerations](#considerations-2)
@@ -418,9 +418,11 @@ CREATE TABLE brewing_aging_snapshots (
 
 ---
 
-## 10. Phase 6 — Live brew tracking (Player.log)
+## 10. Phase 6 — Live brew tracking (blocked: Player.log stream dark)
 
-**Goal:** Detect brewing activity in real-time from Player.log events and
+**Status:** blocked — the verbose `LocalPlayer:` Player.log stream went dark in the 10/21 client update. Do not build on Player.log sourcing; only proceed if a chat-carried brewing signal is confirmed first (see the note in Tasks below).
+
+**Goal:** Detect brewing activity in real-time from game log signals and
 record what was brewed.
 
 ### Event sequence to detect

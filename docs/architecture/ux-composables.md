@@ -1,6 +1,6 @@
 # UX Composables
 
-Composables that implement the UX standards defined in [ux-standards.md](../plans/ux-standards.md). Each is opt-in — screens import only what they need.
+Composables that implement the UX standards defined in [ux-standards.md](ux-standards.md). Each is opt-in — screens import only what they need.
 
 ## useKeyboard
 

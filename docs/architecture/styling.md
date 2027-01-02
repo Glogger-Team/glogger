@@ -82,7 +82,7 @@ The full token set is defined in [`theme.css`](../../src/assets/css/theme.css). 
 
 ### Entity Colors
 
-Each game entity type has a color for consistent visual identification. Used by the [shared components](../reference/shared-components.md).
+Each game entity type has a color for consistent visual identification. Used by the [shared components](shared-components.md).
 
 | Token | Hex | Entity |
 |-------|-----|--------|

@@ -1,7 +1,7 @@
 # (Filed 2026-11-25 from S4 design handoff; implementation-ready post-#363.)
 
 <!-- markdownlint-disable MD025 -- provenance header above the verbatim S4 title; S4 body untouched -->
-# S4 REPORT - loot-redundancy removal design (TODO.md:219) - DESIGN ONLY, tree untouched (filed 2026-11-25, implementation-ready post-#363)
+# S4 REPORT - loot-redundancy removal design - DESIGN ONLY, tree untouched (filed 2026-11-25, implementation-ready post-#363)
 
 ## 1. END STATE
 
@@ -126,7 +126,7 @@ New pins: EXPLAIN QUERY PLAN or row-count-bounded pin that the join hits `idx_it
 
 ## 12. OPEN QUESTIONS (implementer resolves before/with landing)
 
-- Q1: enumerate the three backfills in TODO:222 suspects - which, if any, beyond v94 UPDATE1/UPDATE2 touch kill/loot timestamps? (S2 found two kill/loot backfills + no kill chat-log backfill; the third is likely almanac/WoP timestamp backfills, out of scope.)
+- Q1: enumerate the three backfills in the original backlog suspects - which, if any, beyond v94 UPDATE1/UPDATE2 touch kill/loot timestamps? (S2 found two kill/loot backfills + no kill chat-log backfill; the third is likely almanac/WoP timestamp backfills, out of scope.)
 - Q2 (needs owner sign-off): join with NO context/source filter (exact heal replication, recommended) vs narrowing to `context='loot' AND source='chat_status`.
 - Q3: confirm the next free migration version at implement time (rebase check; migration-chain lint enforces one new version per PR).
 - Q4: `loot_added` column fate (B5 above).
@@ -134,4 +134,4 @@ New pins: EXPLAIN QUERY PLAN or row-count-bounded pin that the join hits `idx_it
 
 ## 13. EVIDENCE BASE (files read, nothing written)
 
-TODO.md + :219/:222 raw; `kill_tracking_commands.rs` (readers, writers, `get_enemy_kill_stats`, drop-sources, search, export, tests); `migrations.rs` (v94, v96/v97, v15 ledger schema, v44/45 kill schema, v48 dedup, dispatch head, v94/v96/v97 tests); `unknown_source_commands.rs` (whole); `chat_status_dispatch.rs` (kill arm, English guard, JSON guard, JSON dispatch, English arm, tests); `setup_commands.rs`; `lib.rs`; `chat_commands.rs`; `docs/plans/same-second-receipts-design.md` (whole); doc greps for `enemy_kill_loot` (3 hits); src/ FE grep (5 call sites); greps run: `enemy_kill_loot` / `get_enemy_kill_stats` / `sweep_unlinked_gains` / `receipt-link+record_enemy_kill` / ledger-covering-index / backfill-in-kill_tracking / SCOPED_TABLES / v48+zone+combat_skills alters / same-second family / FE readers / test fns / migration head (97).
+original backlog entry; `kill_tracking_commands.rs` (readers, writers, `get_enemy_kill_stats`, drop-sources, search, export, tests); `migrations.rs` (v94, v96/v97, v15 ledger schema, v44/45 kill schema, v48 dedup, dispatch head, v94/v96/v97 tests); `unknown_source_commands.rs` (whole); `chat_status_dispatch.rs` (kill arm, English guard, JSON guard, JSON dispatch, English arm, tests); `setup_commands.rs`; `lib.rs`; `chat_commands.rs`; `docs/plans/same-second-receipts-design.md` (whole); doc greps for `enemy_kill_loot` (3 hits); src/ FE grep (5 call sites); greps run: `enemy_kill_loot` / `get_enemy_kill_stats` / `sweep_unlinked_gains` / `receipt-link+record_enemy_kill` / ledger-covering-index / backfill-in-kill_tracking / SCOPED_TABLES / v48+zone+combat_skills alters / same-second family / FE readers / test fns / migration head (97).

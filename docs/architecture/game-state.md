@@ -233,7 +233,7 @@ Attribute-based currencies (e.g., `CUR_COMBAT_WISDOM`) flow through `game_state_
 
 ### Storage
 
-Storage persists across sessions — it is NOT cleared on `CharacterLogin` (unlike inventory). Items are only removed by explicit `StorageWithdrawal` events or full report replacement. Vault keys come from the parser's `current_interaction.npc_name` (e.g., `"NPC_Joe"`), not the game entity ID in the log line. Slot capacity is computed on the frontend by cross-referencing `storagevaults.json` metadata with favor tiers and attributes. See [Storage Tracker](../features/storage-tracker.md) for full details.
+Storage persists across sessions and is snapshot-only: there are no live storage events (the Player.log pipeline is retired), and the slice changes only when a Character report import fully replaces it (DELETE all + re-INSERT `source = 'snapshot'` rows). Vault keys come from the report's `storage_vault` field (e.g., `"NPC_Joe"`), not from log interaction context. Slot capacity is computed on the frontend by cross-referencing `storagevaults.json` metadata with favor tiers and attributes. See [Inventory — Storage Vault Database](../features/screens/inventory/inventory-vaults.md) for full details.
 
 ### Stats → Attributes Mapping
 
