@@ -164,7 +164,7 @@ The coordinator extracts "Primary Bind Location" and "Secondary Bind Location" o
 4. **Within-zone ordering** — stops in the same zone are sorted by execution rank: Pickup → VendorBuy → Craft → Gather → TurnIn → Deposit (from StopPurpose::rank; discriminants stay stable with Gather = 5 appended).
 5. **Travel step insertion** — between zone transitions, insert the appropriate travel step(s) based on the selected method (one step for walk/recall, two steps for TP machine).
 
-The greedy algorithm is not globally optimal (it doesn't look ahead), but for 3-8 stops across a 16-node graph it produces good-enough results.
+The greedy algorithm is not globally optimal (it doesn't look ahead), but for 3-8 stops across a 17-node graph it produces good-enough results.
 
 ## Tauri Commands
 
