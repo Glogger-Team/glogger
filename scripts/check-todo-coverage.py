@@ -219,7 +219,9 @@ def load_tickets(scratch_root: Path) -> list[Ticket]:
         # tokenization lets shared boilerplate (Effort/Impact/Suspects, file
         # lists) misattribute unrelated TODO entries to arbitrary tickets.
         backlog_lines = [
-            line for line in content.splitlines() if line.startswith("**Backlog:")
+            line
+            for line in content.splitlines()
+            if line.startswith(("**Backlog:**", "**Backlog**:"))
         ]
         tickets.append(
             Ticket(
@@ -312,15 +314,18 @@ def self_test() -> int:
         (scratch / "retired" / "old" / "issues").mkdir(parents=True)
         ticket = scratch / "alpha" / "issues" / "01-area-filter.md"
         ticket.write_text(
-            "# 01 — Character Quest Needs filter to a single area\n\n"
-            "Filter quest needs entries to one area.\n",
+            "# 01 — Alpha ticket\n\n"
+            "**Backlog:** Character Quest Needs filter to a single area\n",
             encoding="utf-8",
         )
         retired = scratch / "retired" / "old" / "issues" / "02-area-filter.md"
         retired.write_text("# Retired area filter ticket\n", encoding="utf-8")
-        other = scratch / "beta" / "issues" / "03-coverage-report.md"
+        other = scratch / "beta" / "issues" / "03-beta-ticket.md"
         other.parent.mkdir(parents=True)
-        other.write_text("# 03 — Coverage report summary\n", encoding="utf-8")
+        other.write_text(
+            "# 03 — Beta ticket\n\n**Backlog**: Legacy widget marker\n",
+            encoding="utf-8",
+        )
 
         todo = (
             "# TODO\n\n"
@@ -342,7 +347,11 @@ def self_test() -> int:
         check(
             "loads only non-retired tickets",
             [t.path for t in tickets]
-            == ["alpha/issues/01-area-filter.md", "beta/issues/03-coverage-report.md"],
+            == ["alpha/issues/01-area-filter.md", "beta/issues/03-beta-ticket.md"],
+        )
+        check(
+            "tokenizes both **Backlog:** and **Backlog**: lines",
+            "character" in tickets[0].tokens and "legacy" in tickets[1].tokens,
         )
         actionable, misses, board_missing = audit(todo, scratch, board)
         check(
