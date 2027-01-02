@@ -947,7 +947,7 @@ describe("craftingStore history and stats", () => {
   });
 
   it("computes per-skill crafting stats with completion percentages", async () => {
-    installBackend({
+    const backend = installBackend({
       get_all_skills: () => [
         skillInfo(1, "Cooking", "CookingInternal", "[1,2,3]"),
         skillInfo(2, "No Table", "NoTableInternal", null),
@@ -965,6 +965,10 @@ describe("craftingStore history and stats", () => {
     gameState.recipes = [gameStateRecipe(1, 3)];
 
     const stats = await store.getSkillCraftingStats();
+    assert.deepEqual(
+      backend.calls.find((c) => c.cmd === "get_recipes_for_skills")?.args,
+      { skills: ["Cooking"] },
+    );
     assert.deepEqual(stats, [
       {
         skill_name: "Cooking",
@@ -1135,6 +1139,10 @@ describe("craftingStore material availability and dynamic prefs", () => {
     const needs = await store.checkMaterialAvailability(flat);
     assert.ok(
       backend.calls.some((c) => c.cmd === "check_material_availability"),
+    );
+    assert.deepEqual(
+      backend.calls.find((c) => c.cmd === "get_items_by_keyword")?.args,
+      { keyword: "Crystal" },
     );
     assert.deepEqual(
       needs.map((n) => ({

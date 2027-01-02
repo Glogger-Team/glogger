@@ -78,6 +78,8 @@ function freshStore() {
 describe("breweryStore selection", () => {
   it("selecting a recipe clears the effect and selecting an effect clears the recipe", () => {
     const store = freshStore();
+    store.selectRecipe(12);
+    assert.equal(store.selectedRecipeId, 12);
     store.selectEffect("PowerA");
     assert.equal(store.selectedEffect, "PowerA");
     assert.equal(store.selectedRecipeId, null);
@@ -165,7 +167,7 @@ describe("breweryStore discovery mutations", () => {
 
   it("deleteDiscovery removes only the deleted id and preserves state on failure", async () => {
     let fail = false;
-    installBackend({
+    const backend = installBackend({
       delete_brewing_discovery: () => {
         if (fail) throw new Error("delete failed");
         return null;
@@ -183,9 +185,17 @@ describe("breweryStore discovery mutations", () => {
       store.discoveries.map((d) => d.id),
       [1, 3],
     );
+    assert.deepEqual(backend.calls.at(-1), {
+      cmd: "delete_brewing_discovery",
+      args: { discoveryId: 2 },
+    });
 
     fail = true;
     await store.deleteDiscovery(1);
+    assert.deepEqual(backend.calls.at(-1), {
+      cmd: "delete_brewing_discovery",
+      args: { discoveryId: 1 },
+    });
     assert.equal(store.error, "Delete failed: Error: delete failed");
     assert.deepEqual(
       store.discoveries.map((d) => d.id),

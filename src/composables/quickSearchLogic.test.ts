@@ -66,7 +66,7 @@ describe("searchQuickPlayerData", () => {
       [
         {
           label: "IronOre",
-          detail: "x2 · Backpack · 12g",
+          detail: `x2 · Backpack · ${(12).toLocaleString()}g`,
           nav: { view: "inventory", subTab: "storage" },
         },
         {
@@ -242,6 +242,9 @@ describe("searchQuickGameData", () => {
       byName.get("Market Values")!.map((r) => r.label),
       ["apple", "Apple Brandy"],
     );
-    assert.equal(byName.get("Market Values")![1].detail, "100g");
+    assert.equal(
+      byName.get("Market Values")![1].detail,
+      `${(100).toLocaleString()}g`,
+    );
   });
 });

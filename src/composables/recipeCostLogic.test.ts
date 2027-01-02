@@ -131,6 +131,34 @@ describe("summarizeRecipeBreakdown", () => {
     assert.equal(result.has_unknown_prices, false);
   });
 
+  it("rounds total_cost at half boundaries in both directions", () => {
+    const belowHalf = summarizeRecipeBreakdown(
+      [
+        ingredient({
+          unit_price: 4.3,
+          total_price: 4.3,
+          price_source: "market",
+        }),
+      ],
+      2,
+    );
+    assert.equal(belowHalf.total_cost, 4);
+    assert.equal(belowHalf.cost_per_unit, 2);
+
+    const aboveHalf = summarizeRecipeBreakdown(
+      [
+        ingredient({
+          unit_price: 4.6,
+          total_price: 4.6,
+          price_source: "market",
+        }),
+      ],
+      2,
+    );
+    assert.equal(aboveHalf.total_cost, 5);
+    assert.equal(aboveHalf.cost_per_unit, 2);
+  });
+
   it("keeps the priced subtotal when another line is unknown", () => {
     const result = summarizeRecipeBreakdown(
       [

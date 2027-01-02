@@ -189,13 +189,16 @@ describe("cooksHelperStore recipe derivation", () => {
   it("applies skill, availability, search, and sort modes", async () => {
     const store = await seededStore(
       [
+        food(12, "Cake", { food_level: 2 }),
         food(10, "Apple", { food_level: 3 }),
         food(11, "Bread", { food_level: 1 }),
-        food(12, "Cake", { food_level: 2 }),
       ],
       [
-        recipe(1, "Zeta", [10], { skill: "Cooking", skill_level_req: 5 }),
+        // Insertion order (2,1,3) differs from food-name [1,2,3], skill-level
+        // [3,2,1], and food-level [2,3,1] sorted outputs so each sort branch
+        // is independently pinned.
         recipe(2, "Alpha", [11], { skill: "Baking", skill_level_req: 2 }),
+        recipe(1, "Zeta", [10], { skill: "Cooking", skill_level_req: 5 }),
         recipe(3, "Mid", [12], { skill: "Cooking", skill_level_req: 1 }),
       ],
     );
@@ -218,6 +221,7 @@ describe("cooksHelperStore recipe derivation", () => {
     store.sortMode = "food-level";
     assert.deepEqual(ids(), [2, 3, 1]);
     store.sortMode = "name";
+    assert.deepEqual(ids(), [1, 2, 3]);
 
     store.materialNeedsMap = new Map([
       [1, [need(0, null)]],
