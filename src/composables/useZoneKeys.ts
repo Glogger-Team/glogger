@@ -21,7 +21,8 @@ export const ZONES: readonly ZoneOption[] = [
   { key: "AreaDesert2", name: "Phantom Ilmari Desert" },
   { key: "AreaVidaria", name: "Vidaria" },
   { key: "AreaStatehelm", name: "Statehelm" },
-  { key: "AreaPlanes", name: "Winter Nexus" },
+  { key: "AreaCave2", name: "Winter Nexus" },
+  { key: "AreaPlanes", name: "Existential Planes" },
 ];
 
 const FRIENDLY_TO_KEY: Record<string, string> = {};

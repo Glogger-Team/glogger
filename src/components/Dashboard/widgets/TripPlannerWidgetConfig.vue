@@ -142,6 +142,7 @@ const ALL_LOCATIONS = [
 const NO_CIRCLE_ZONE_KEYS = new Set([
   "AreaNewbieIsland",
   "AreaCasino",
+  "AreaCave2",
   "AreaPlanes",
   "AreaDesert2",
 ]);

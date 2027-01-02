@@ -545,7 +545,8 @@ fn friendly_zone_name(zone: &str) -> &str {
         "AreaPovus" => "Povus",
         "AreaVidaria" => "Vidaria",
         "AreaStatehelm" => "Statehelm",
-        "AreaPlanes" => "Winter Nexus",
+        "AreaCave2" => "Winter Nexus",
+        "AreaPlanes" => "Existential Planes",
         other => other,
     }
 }
@@ -1939,6 +1940,12 @@ mod tests {
             purpose,
             details: details.to_string(),
         }
+    }
+
+    #[test]
+    fn test_friendly_zone_names_for_split_winter_nexus_and_area_planes() {
+        assert_eq!(friendly_zone_name("AreaCave2"), "Winter Nexus");
+        assert_eq!(friendly_zone_name("AreaPlanes"), "Existential Planes");
     }
 
     #[test]

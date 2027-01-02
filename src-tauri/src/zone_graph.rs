@@ -8,7 +8,7 @@
 //! - <https://wiki.projectgorgon.com/wiki/Dungeons>
 //! - Live `landmarks.json` portal descriptions for portal-only routes
 //!
-//! The graph is small (16 overworld nodes, 19 edges) so we precompute
+//! The graph is small (17 overworld nodes, 21 edges) so we precompute
 //! a full BFS distance matrix at init time.
 
 use std::collections::{HashMap, VecDeque};
@@ -50,7 +50,8 @@ pub const AREA_VIDARIA_CAVES: &str = "AreaVidariaCaves";
 pub const AREA_FAE_REALM_CAVES: &str = "AreaFaeRealm1Caves";
 pub const AREA_MYCONIAN_CAVE: &str = "AreaMyconianCave";
 pub const AREA_TOMB1: &str = "AreaTomb1"; // Live areas.json: "Underneath Serbule" (Khyrulek's Crypt); adjacent Serbule + Eltibule
-pub const AREA_WINTER_NEXUS: &str = "AreaPlanes"; // Live areas.json: "Existential Planes"; historically labelled Winter Nexus in the graph (see trip-routing docs known gaps)
+pub const AREA_WINTER_NEXUS: &str = "AreaCave2"; // Live Winter Nexus hub (area key also named Caves Beneath Kur Mountains; carries Winter Nexus NPCs/quests and hub portals)
+pub const AREA_EXISTENTIAL_PLANES: &str = "AreaPlanes"; // Live areas.json: "Existential Planes" (adjacent Statehelm only)
 pub const AREA_PHANTOM_ILMARI: &str = "AreaDesert2"; // Phantom Ilmari Desert
 
 // ── Overworld edges ─────────────────────────────────────────────────────────
@@ -70,12 +71,21 @@ const OVERWORLD_EDGES: &[(&str, &str)] = &[
     (AREA_ILMARI, AREA_RAHU),
     (AREA_KUR_MOUNTAINS, AREA_GAZLUK),
     (AREA_GAZLUK, AREA_VIDARIA), // live areas.json AreaGazluk adjacent AreaVidaria + "Travel to Vidaria" landmark
-    (AREA_SUN_VALE, AREA_WINTER_NEXUS), // wiki Winter Nexus / teleport codes; live areas.json uses AreaCave2 portals (known gap)
-    (AREA_WINTER_NEXUS, AREA_FAE_REALM), // Fae Realm "Nexus Portal | Leads to Winter Nexus"; live areas.json lists AreaCave2 (known gap)
-    // Live AreaPlanes ("Existential Planes") <-> AreaStatehelm is intentionally
-    // unmodeled: AREA_WINTER_NEXUS is the AreaPlanes proxy for Winter Nexus
-    // portal edges, and bridging it would create false 2-hop Statehelm<->Sun
-    // Vale/Fae Realm routes until AreaPlanes and AreaCave2 are split (TODO).
+    // Winter Nexus is the live AreaCave2 hub (Winter Nexus NPCs/quests +
+    // hub portals). Its stable two-way connections: Sun Vale (teleport codes /
+    // exits), Fae Realm (Fae "Nexus Portal" + AreaCave2 one-way connection),
+    // and Kur Mountains (live AdjacentAreas + "Return to Kur" landmarks).
+    // One-way exits from AreaCave2 to Eltibule and Serbule are NOT modeled as
+    // overworld edges because the graph is bidirectional and no reverse
+    // entrance is confirmed; the unnamed one-way Drain is also unmodeled.
+    (AREA_SUN_VALE, AREA_WINTER_NEXUS),
+    (AREA_KUR_MOUNTAINS, AREA_WINTER_NEXUS), // live areas.json AreaCave2 adjacent AreaKurMountains + "Return to Kur"
+    (AREA_WINTER_NEXUS, AREA_FAE_REALM), // live AreaFaeRealm1 adjacent AreaCave2 + "Nexus Portal"/"One-Way Connection"
+    // AreaPlanes is the live "Existential Planes" area, split from the old
+    // Winter Nexus proxy: live AdjacentAreas pairs it with Statehelm. The
+    // "Return to Serbule" and "Unstable {Serbule,Rahu,Random} Portal" landmarks
+    // are one-way/unstable and intentionally not modeled as overworld edges.
+    (AREA_STATEHELM, AREA_EXISTENTIAL_PLANES),
     (AREA_GAZLUK, AREA_POVUS),
     (AREA_POVUS, AREA_RAHU),
     (AREA_POVUS, AREA_VIDARIA),
@@ -102,8 +112,6 @@ const SUBZONE_PARENTS: &[(&str, &str)] = &[
     (AREA_FAE_REALM_CAVES, AREA_FAE_REALM),
     (AREA_MYCONIAN_CAVE, AREA_SERBULE),
     (AREA_TOMB1, AREA_SERBULE), // live areas.json: adjacent Serbule + Eltibule ("Underneath Serbule")
-    // AreaCave2 is another dungeon entry for Kur caves
-    ("AreaCave2", AREA_KUR_MOUNTAINS),
     // Instanced zones — live landmarks/areas.json put the apartment exit in
     // Statehelm ("Return to Statehelm") and the guild hall in the Casino.
     ("AreaApartment1", AREA_STATEHELM),
@@ -292,7 +300,8 @@ impl ZoneGraph {
             "Povus" => AREA_POVUS,
             "Vidaria" => AREA_VIDARIA,
             "Statehelm" => AREA_STATEHELM,
-            "Winter Nexus" | "Existential Planes" => AREA_WINTER_NEXUS,
+            "Winter Nexus" => AREA_WINTER_NEXUS,
+            "Existential Planes" => AREA_EXISTENTIAL_PLANES,
             "Phantom Ilmari Desert" | "Phantom Desert" => AREA_PHANTOM_ILMARI,
             // Sub-zones / dungeons that appear in bind locations
             "Caves Beneath Gazluk" | "Gazluk Caves" => AREA_GAZLUK_CAVES,
@@ -327,8 +336,8 @@ mod tests {
     fn test_graph_builds() {
         let g = ZoneGraph::new();
         assert!(g.zone_count() > 0);
-        // 16 overworld zones from the edges above
-        assert_eq!(g.zone_count(), 16);
+        // 17 overworld zones from the edges above
+        assert_eq!(g.zone_count(), 17);
     }
 
     #[test]
@@ -481,18 +490,33 @@ mod tests {
             Some(AREA_PHANTOM_ILMARI)
         );
         assert_eq!(g.resolve_friendly_name("Ilmari Desert"), Some(AREA_ILMARI));
+        assert_eq!(
+            g.resolve_friendly_name("Winter Nexus"),
+            Some(AREA_WINTER_NEXUS)
+        );
+        assert_eq!(
+            g.resolve_friendly_name("Existential Planes"),
+            Some(AREA_EXISTENTIAL_PLANES)
+        );
+        assert_ne!(AREA_WINTER_NEXUS, AREA_EXISTENTIAL_PLANES);
+        assert_eq!(
+            g.resolve_friendly_name("Caves Beneath Kur Mountains"),
+            Some(AREA_KUR_CAVES)
+        );
         assert_eq!(g.resolve_friendly_name("AreaSerbule"), Some(AREA_SERBULE)); // CDN key passthrough
+        assert_eq!(g.resolve_friendly_name("NonexistentArea"), None);
         assert_eq!(g.resolve_friendly_name("Nonexistent Zone"), None);
     }
 
     /// Pins the graph to the live CDN `areas.json` `AdjacentAreas` snapshot
     /// (`docs/CDN-full-examples/areas.json` refreshed 2026-12-30):
-    /// - every non-event/staging live area resolves to an overworld parent;
-    /// - every direct overworld↔overworld `AdjacentAreas` pair except the
-    ///   documented AreaPlanes↔Statehelm gap is an edge;
-    /// - graph edges are exactly live overworld adjacency (minus that gap)
-    ///   plus the two portal-only Winter Nexus links (`AreaPlanes` is
-    ///   "Existential Planes" in live areas.json; see trip-routing docs known gaps);
+    /// - every non-event/staging live area resolves to an overworld zone/parent;
+    /// - every direct overworld↔overworld `AdjacentAreas` pair is an edge
+    ///   (including AreaCave2↔Kur Mountains, AreaFaeRealm1↔AreaCave2, and
+    ///   AreaPlanes↔Statehelm after the Winter Nexus/Existential Planes split);
+    /// - graph edges are exactly live overworld adjacency plus the one
+    ///   portal-only Winter Nexus link (Sun Vale↔AreaCave2, from teleport
+    ///   codes and AreaCave2's Sun Vale exit landmark);
     /// - every subzone parent matches a live-adjacent overworld (except the
     ///   instanced apartment, whose live landmark exit says Statehelm).
     #[test]
@@ -510,12 +534,6 @@ mod tests {
                 (b.to_string(), a.to_string())
             }
         };
-        // Live AreaPlanes (Existential Planes) <-> Statehelm is deliberately
-        // not an edge while AreaPlanes doubles as the Winter Nexus proxy;
-        // bridging it would create false routes (see the regression test and
-        // the TODO backlog entry for the AreaCave2/AreaPlanes split).
-        let unmodeled_gap = normalize(AREA_WINTER_NEXUS, AREA_STATEHELM);
-        let mut skipped_gap = false;
 
         for &zone in g.overworld_zones() {
             assert!(
@@ -547,19 +565,10 @@ mod tests {
             for other in data["AdjacentAreas"].as_array().unwrap() {
                 let other = other.as_str().unwrap();
                 if overworld.contains(other) {
-                    let pair = normalize(name, other);
-                    if pair == unmodeled_gap {
-                        skipped_gap = true;
-                    } else {
-                        expected.push(pair);
-                    }
+                    expected.push(normalize(name, other));
                 }
             }
         }
-        assert!(
-            skipped_gap,
-            "expected live AreaPlanes<->Statehelm adjacency to be the documented unmodeled gap"
-        );
         for (a, b) in &expected {
             assert_eq!(
                 g.distance(a, b),
@@ -572,10 +581,9 @@ mod tests {
             .iter()
             .map(|&(a, b)| normalize(a, b))
             .collect();
-        // Portal-only Winter Nexus edges; normalize so renaming the proxy area
-        // (see the AreaCave2/AreaPlanes known gap) cannot order-break the set.
+        // Portal-only Winter Nexus link (Sun Vale teleport codes + AreaCave2's
+        // Sun Vale exit landmark; live AdjacentAreas doesn't list Sun Vale).
         expected.push(normalize(AREA_WINTER_NEXUS, AREA_SUN_VALE));
-        expected.push(normalize(AREA_FAE_REALM, AREA_WINTER_NEXUS));
         expected.sort();
         expected.dedup();
         actual.sort();
@@ -607,22 +615,45 @@ mod tests {
         }
     }
 
-    /// Live AreaPlanes ("Existential Planes") is adjacent Statehelm, but the
-    /// graph uses AreaPlanes as the historical Winter Nexus portal proxy.
-    /// Bridging Statehelm into that proxy would fabricate 2-hop Statehelm <-> Sun
-    /// Vale/Fae Realm walk routes; keep the pre-split walking distances.
+    /// AreaPlanes ("Existential Planes") is now its own overworld node
+    /// (adjacent Statehelm) rather than the Winter Nexus proxy, which moved to
+    /// AreaCave2. Pins the modeling decisions for the portal shortcuts:
+    /// - AreaPlanes connects only to Statehelm (unstable/return portals are
+    ///   one-way/unstable and unmodeled);
+    /// - Winter Nexus (AreaCave2) connects to Sun Vale, Fae Realm, and Kur
+    ///   Mountains (stable two-way hub links), but not Eltibule/Serbule
+    ///   (one-way exits with no confirmed reverse entrance);
+    /// - Statehelm still cannot reach Sun Vale via the old proxy shortcut.
     #[test]
-    fn test_known_gap_does_not_bridge_statehelm_into_winter_nexus_proxy() {
+    fn test_area_planes_split_and_winter_nexus_hub_modeling() {
         let g = ZoneGraph::new();
-        assert!(
-            !g.neighbors(AREA_STATEHELM)
-                .unwrap()
-                .contains(&AREA_WINTER_NEXUS)
+        let statehelm_neighbors = g.neighbors(AREA_STATEHELM).unwrap();
+        assert!(statehelm_neighbors.contains(&AREA_EXISTENTIAL_PLANES));
+        assert!(!statehelm_neighbors.contains(&AREA_WINTER_NEXUS));
+        assert_eq!(
+            g.neighbors(AREA_EXISTENTIAL_PLANES).unwrap(),
+            vec![AREA_STATEHELM],
+            "Existential Planes must stay Statehelm-only; unstable/return portals are unmodeled"
         );
+
+        let nexus_neighbors = g.neighbors(AREA_WINTER_NEXUS).unwrap();
+        assert!(nexus_neighbors.contains(&AREA_SUN_VALE));
+        assert!(nexus_neighbors.contains(&AREA_FAE_REALM));
+        assert!(nexus_neighbors.contains(&AREA_KUR_MOUNTAINS));
+        assert!(!nexus_neighbors.contains(&AREA_ELTIBULE));
+        assert!(!nexus_neighbors.contains(&AREA_SERBULE));
+        assert!(!nexus_neighbors.contains(&AREA_STATEHELM));
+        assert!(!nexus_neighbors.contains(&AREA_EXISTENTIAL_PLANES));
+
         let path = g.shortest_path(AREA_STATEHELM, AREA_SUN_VALE).unwrap();
         assert_eq!(path.len(), 5); // 4 hops: Casino -> Eltibule -> Serbule -> Sun Vale
         assert!(!path.contains(&AREA_WINTER_NEXUS));
-        assert_eq!(g.distance(AREA_STATEHELM, AREA_FAE_REALM), Some(6));
+        assert!(!path.contains(&AREA_EXISTENTIAL_PLANES));
+        assert_eq!(
+            g.distance(AREA_STATEHELM, AREA_FAE_REALM),
+            Some(5),
+            "with the AreaCave2 Kur↔Winter Nexus hub edge modeled, Statehelm→Fae is 5 hops (via Vidaria→Gazluk→Kur→Winter Nexus), not the old 6-hop pre-split route"
+        );
 
         let g_no_casino = ZoneGraph::new_excluding(&[(AREA_CASINO, AREA_STATEHELM)]);
         let path = g_no_casino
@@ -630,5 +661,6 @@ mod tests {
             .unwrap();
         assert_eq!(path.len(), 6); // 5 hops via Eltibule -> Kur -> Gazluk -> Vidaria
         assert!(!path.contains(&AREA_WINTER_NEXUS));
+        assert!(!path.contains(&AREA_EXISTENTIAL_PLANES));
     }
 }
