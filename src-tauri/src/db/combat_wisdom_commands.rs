@@ -457,14 +457,7 @@ mod tests {
 
     #[test]
     fn cursorized_backfill_inserts_then_noops_on_rerun() {
-        let dir = std::env::temp_dir().join(format!(
-            "glogger_cw_cursor_integration_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let dir = crate::test_support::TempDirGuard::new("glogger_cw_cursor_integration");
         let chat_dir = dir.join("ChatLogs");
         std::fs::create_dir_all(&chat_dir).unwrap();
         std::fs::write(
@@ -519,7 +512,6 @@ mod tests {
         assert!(identity.is_some(), "cursor identity must be persisted");
         drop(conn);
         drop(pool);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
 

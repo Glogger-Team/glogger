@@ -1014,20 +1014,7 @@ mod tests {
         // but each gain ChatMessage keeps the session that produced it.
         use crate::chat_parser::ChatSessionTag;
         use std::io::Write;
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static SEQ: AtomicU64 = AtomicU64::new(0);
-        // Nanos kept for human-sortable names; pid + counter carry uniqueness
-        // (`SystemTime` nanos repeat when parallel tests start in one tick).
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!(
-            "glogger_chat_tag_test_{}_{nanos}_{n}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_support::TempDirGuard::new("glogger_chat_tag_test");
         let path = dir.join("Chat-26-03-09.log");
         let mut file = std::fs::File::create(&path).unwrap();
         writeln!(
@@ -1079,8 +1066,6 @@ mod tests {
                 server_name: "Legacy".to_string(),
             })
         );
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn test_chat_poll_emits_file_ordered_with_collapsed_login() {
@@ -1091,18 +1076,7 @@ mod tests {
         // and only the last login's markers survive the collapse.
         use crate::chat_parser::ChatSessionTag;
         use std::io::Write;
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static SEQ: AtomicU64 = AtomicU64::new(0);
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!(
-            "glogger_chat_order_test_{}_{nanos}_{n}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_support::TempDirGuard::new("glogger_chat_order_test");
         let path = dir.join("Chat-26-03-09.log");
         let mut file = std::fs::File::create(&path).unwrap();
         writeln!(
@@ -1173,8 +1147,6 @@ mod tests {
                 "msg[AltB/Legacy]:Fluorite x3 added to".to_string(),
             ]
         );
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1184,18 +1156,7 @@ mod tests {
         // genuine same-second duplicates (raw storage dedups the bytes to
         // one row, so a rowid could not separate them).
         use std::io::Write;
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static SEQ: AtomicU64 = AtomicU64::new(0);
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!(
-            "glogger_chat_offset_test_{}_{nanos}_{n}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_support::TempDirGuard::new("glogger_chat_offset_test");
         let path = dir.join("Chat-26-03-09.log");
         let login = "26-03-09 05:01:46\t**************************************** Logged In As AltA. Server Dreva. Timezone Offset -07:00:00.";
         let loot = "26-03-09 05:02:00\t[Status] Fluorite x5 added to inventory.";
@@ -1224,6 +1185,5 @@ mod tests {
         // Stability: a second poll re-emits nothing — the same lines never
         // get fresh ids (rescan-safety at the source).
         assert!(watcher.poll().unwrap().is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

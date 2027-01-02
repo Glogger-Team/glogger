@@ -1154,15 +1154,8 @@ mod tests {
     fn test_get_chat_page_snapshot_ignores_concurrent_write() {
         // A WAL writer (scan/purge emits no insert event) commits between COUNT
         // and SELECT. The transaction must keep both statements on one snapshot.
-        let path = std::env::temp_dir().join(format!(
-            "glogger-chat-page-snapshot-{}-{}.db",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let reader = rusqlite::Connection::open(&path).unwrap();
+        let db = crate::test_support::TempDbGuard::new("glogger-chat-page-snapshot");
+        let reader = rusqlite::Connection::open(db.path()).unwrap();
         reader.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
         run_migrations(&reader, None).unwrap();
         reader.execute(
@@ -1171,7 +1164,7 @@ mod tests {
             [],
         )
         .unwrap();
-        let writer = rusqlite::Connection::open(&path).unwrap();
+        let writer = rusqlite::Connection::open(db.path()).unwrap();
         let page = get_chat_page_snapshot(&reader, &ChatMessageFilter::default(), || {
             writer
                 .execute(
@@ -1188,7 +1181,6 @@ mod tests {
         assert!(!page.has_more);
         drop(writer);
         drop(reader);
-        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

@@ -803,15 +803,12 @@ pub fn replay_capture_file(path: String) -> Result<CaptureReplayResult, String> 
 mod tests {
     use super::*;
 
-    fn write_capture(name: &str, state_at_start: serde_json::Value) -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "{name}_{}_{}.json",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
+    fn write_capture(
+        name: &str,
+        state_at_start: serde_json::Value,
+    ) -> (crate::test_support::TempDirGuard, std::path::PathBuf) {
+        let dir = crate::test_support::TempDirGuard::new(name);
+        let path = dir.path().join("capture.json");
         let doc = serde_json::json!({
             "state_at_start": state_at_start,
             "lines": [{
@@ -820,7 +817,7 @@ mod tests {
             }]
         });
         std::fs::write(&path, serde_json::to_string(&doc).unwrap()).unwrap();
-        path
+        (dir, path)
     }
 
     #[test]
@@ -828,12 +825,11 @@ mod tests {
         // Capture with `state_at_start.character` set but no active-skills
         // row: the old lookup fell back to "Unknown" and rejected the
         // FATALITY line on sender mismatch.
-        let path = write_capture(
+        let (_dir, path) = write_capture(
             "glogger_replay_char_test",
             serde_json::json!({ "character": "Zenith" }),
         );
         let result = replay_capture_file(path.to_string_lossy().to_string()).unwrap();
-        let _ = std::fs::remove_file(&path);
         assert_eq!(result.kills.len(), 1);
         assert_eq!(result.kills[0].enemy_name, "Skeleton");
     }
@@ -842,12 +838,11 @@ mod tests {
     fn replay_falls_back_to_active_skills_character() {
         // Older captures without the top-level character still resolve
         // through the active-skills row.
-        let path = write_capture(
+        let (_dir, path) = write_capture(
             "glogger_replay_skills_test",
             serde_json::json!({ "active_skills": { "character_name": "Zenith" } }),
         );
         let result = replay_capture_file(path.to_string_lossy().to_string()).unwrap();
-        let _ = std::fs::remove_file(&path);
         assert_eq!(result.kills.len(), 1);
         assert_eq!(result.kills[0].enemy_name, "Skeleton");
     }

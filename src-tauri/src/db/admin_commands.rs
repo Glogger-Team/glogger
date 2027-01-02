@@ -507,16 +507,15 @@ mod tests {
     #[test]
     fn backup_to_path_writes_readable_snapshot() {
         let c = setup();
-        let mut dest = std::env::temp_dir();
-        dest.push(format!("glogger-backup-test-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&dest);
+        let dir = crate::test_support::TempDirGuard::new("glogger-backup-test");
+        let dest = dir.join("backup.db");
         backup_to_path(&c, dest.to_str().unwrap()).expect("backup succeeds");
         let check = Connection::open(&dest).unwrap();
         let n: i64 = check
             .query_row("SELECT COUNT(*) FROM item_transactions", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 3);
-        std::fs::remove_file(&dest).ok();
+        drop(check);
     }
 
     #[test]

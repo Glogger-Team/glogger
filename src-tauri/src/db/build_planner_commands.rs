@@ -7370,6 +7370,7 @@ mod read_wrapper_tests {
     fn get_build_preset_full_wrapper_canonicalizes_stored_legacy_owner() {
         let dir = temp_db_dir("glogger-build-planner-full-canonical");
         let path = dir.join("glogger.db");
+        crate::db::test_db::write_file(&path).expect("write template db");
         let pool = crate::db::init_pool(path, None).expect("pool");
         {
             let conn = pool.get_write().expect("write conn");

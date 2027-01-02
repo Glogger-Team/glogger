@@ -77,7 +77,13 @@ pub mod cdn_data {
              DELETE FROM items;
              DELETE FROM npc_skills;
              DELETE FROM npcs;
-             DELETE FROM quests;",
+             DELETE FROM quests;
+             DELETE FROM xp_tables;
+             DELETE FROM tsys_client_info;
+             DELETE FROM item_uses;
+             DELETE FROM areas;
+             DELETE FROM achievements;
+             DELETE FROM foods;",
         )?;
         Ok(())
     }
@@ -431,6 +437,9 @@ mod tests {
              INSERT INTO npcs (key, name, raw_json) VALUES ('Npc_1', 'Npc', '{}');
              INSERT INTO npc_skills (npc_key, skill) VALUES ('Npc_1', 'Skill');
              INSERT INTO quests (internal_name, raw_data) VALUES ('Quest_1', '{}');
+             INSERT INTO areas (key, friendly_name, raw_json) VALUES ('Area_1', 'Area', '{}');
+             INSERT INTO foods (item_id, name, food_category, food_level, effect_descs, keywords)
+                 VALUES (1, 'Food', 'Meal', 1, '[]', '[]');
              INSERT INTO event_log (event_type, event_data) VALUES ('test', '{}');",
         )
         .expect("seed cdn tables");
@@ -446,6 +455,8 @@ mod tests {
             "npc_skills",
             "npcs",
             "quests",
+            "areas",
+            "foods",
         ] {
             let count: i64 = conn
                 .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))

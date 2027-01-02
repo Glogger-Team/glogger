@@ -1547,14 +1547,7 @@ mod tests {
     /// needs the `skills` domain or its level gate stays stale after a poll.
     #[test]
     fn scan_reports_for_characters_trims_character_and_server_names() {
-        let dir = std::env::temp_dir().join(format!(
-            "glogger-scan-trim-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let dir = crate::test_support::TempDirGuard::new("glogger-scan-trim");
         let reports = dir.join("Reports");
         std::fs::create_dir_all(&reports).unwrap();
         std::fs::write(
@@ -1566,19 +1559,11 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].character_name, "Alice");
         assert_eq!(found[0].server_name, "Dreva");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn inventory_import_commands_trim_padded_headers_and_arguments() {
-        let dir = std::env::temp_dir().join(format!(
-            "glogger-inv-import-trim-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let dir = crate::test_support::TempDirGuard::new("glogger-inv-import-trim");
         let reports = dir.join("Reports");
         std::fs::create_dir_all(&reports).unwrap();
         for (name, character, server, ts) in [
@@ -1661,7 +1646,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(padded, 0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

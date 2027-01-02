@@ -758,6 +758,16 @@ mod tests {
         assert_eq!(changes[3].old_value, json!("x"));
         assert_eq!(changes[3].new_value, Value::Null);
 
+        // Old-only key alphabetically before a changed/added key proves the
+        // explicit sort actually orders removed fields into the output.
+        let sorted_old = json!({"a_removed": 1, "z": 1});
+        let sorted_new = json!({"z": 2, "z_added": 1});
+        let sorted_fields: Vec<String> = diff_top_level_fields(&sorted_old, &sorted_new)
+            .into_iter()
+            .map(|c| c.field)
+            .collect();
+        assert_eq!(sorted_fields, ["a_removed", "z", "z_added"]);
+
         // Identical nested arrays/maps and nulls produce no changes.
         assert!(diff_top_level_fields(&old, &old).is_empty());
         // Two scalars have no top-level fields to compare.
