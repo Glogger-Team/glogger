@@ -843,6 +843,7 @@ def self_test() -> int:
             and any("feature/issues/03-z.md" in e and "missing" in e for e in errors)
             and not any("feature/issues/01-x.md" in e for e in errors),
         )
+        (scratch_root / "feature" / "issues" / "01-x.md").unlink()
         errors, _ = inspect(clean_board, pr_lookup=lookup, scratch_root=scratch_root)
         check(
             "merged frontier row exempt from active-ticket check",
