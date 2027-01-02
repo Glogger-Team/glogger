@@ -803,6 +803,22 @@ _JS_EXPR_END = frozenset(
 _JS_LINE_TERMINATORS = frozenset("\n\r\u2028\u2029")
 
 
+def _js_postfix_bang_prev(prev: str, prev_ident: str, gap_nl: bool) -> bool:
+    """True only for a TS non-null `!` after an expression-ending value.
+
+    Prefix unary `!` after keywords/control parens/block braces/newline stays
+    an operator so a following slash is parsed as a regex, never division.
+    """
+    if gap_nl:
+        return False
+    if prev == "ident":
+        return (
+            prev_ident not in _JS_REGEX_PREV_KEYWORDS
+            and prev_ident not in _JS_CONTROL_PAREN_KEYWORDS
+        )
+    return prev in {"number", "string", "template", "regex", "]", "postfix"}
+
+
 def _scan_js_string(text: str, i: int, quote: str) -> tuple[int, str] | None:
     n = len(text)
     j = i + 1
@@ -1045,11 +1061,16 @@ def _scan_js_template(text: str, i: int) -> tuple[int, str] | None:
                         k += 1
                     op = text[j:k]
                     j = k
-                    if op in ("++", "--", "!") and expr_prev in _JS_EXPR_END | {
-                        ")",
-                        "}",
-                        ")_ctrl",
-                    }:
+                    postfix = (
+                        op in ("++", "--")
+                        and expr_prev in _JS_EXPR_END | {")", "}", ")_ctrl"}
+                    ) or (
+                        op == "!"
+                        and _js_postfix_bang_prev(
+                            expr_prev, expr_prev_ident, expr_gap_nl
+                        )
+                    )
+                    if postfix:
                         expr_prev = "postfix"
                     else:
                         expr_prev = "op"
@@ -1184,8 +1205,6 @@ def strip_js_comments(text: str) -> str | None:
             mark_gap(ch in _JS_LINE_TERMINATORS)
             i += 1
             continue
-        after_dot = after_dot_flag
-        after_dot_flag = False
         if ch == "/" and i + 1 < n and text[i + 1] == "/":
             j = i + 2
             while j < n and text[j] not in _JS_LINE_TERMINATORS:
@@ -1200,6 +1219,8 @@ def strip_js_comments(text: str) -> str | None:
             mark_gap(any(term in text[i : end + 2] for term in _JS_LINE_TERMINATORS))
             i = end + 2
             continue
+        after_dot = after_dot_flag
+        after_dot_flag = False
         if ch == '"':
             res = _scan_js_string(text, i, '"')
             if res is None:
@@ -1367,11 +1388,10 @@ def strip_js_comments(text: str) -> str | None:
             flush()
             out.append(op)
             i = j
-            if op in ("++", "--", "!") and prev in _JS_EXPR_END | {
-                ")",
-                "}",
-                ")_ctrl",
-            }:
+            postfix = (
+                op in ("++", "--") and prev in _JS_EXPR_END | {")", "}", ")_ctrl"}
+            ) or (op == "!" and _js_postfix_bang_prev(prev, prev_ident, gap_nl))
+            if postfix:
                 prev = "postfix"
             else:
                 prev = "op"
@@ -2629,6 +2649,22 @@ def self_test() -> int:
         and strip_js_comments(red_js_ts_a) != strip_js_comments(red_js_ts_b)
         and strip_js_comments(red_js_ff_a) is not None
         and strip_js_comments(red_js_ff_a) != strip_js_comments(red_js_ff_b),
+    )
+    red_bang_a = "function f(){ return !/=[//]/.test(s); foo(); }\n"
+    red_bang_b = red_bang_a.replace("foo();", "bar();")
+    red_tpl_bang_a = "const t = `${typeof !/}/.test(s) + `//foo`}`;\n"
+    red_tpl_bang_b = red_tpl_bang_a.replace("//foo", "//bar")
+    red_dot_comment_a = "if (obj./*c*/return / (a / b)) /=[//]/.test(s); foo();\n"
+    red_dot_comment_b = red_dot_comment_a.replace("foo();", "bar();")
+    check(
+        "js: prefix bang and comment between dot/property keep code differences",
+        strip_js_comments(red_bang_a) is not None
+        and strip_js_comments(red_bang_a) != strip_js_comments(red_bang_b)
+        and strip_js_comments(red_tpl_bang_a) is not None
+        and strip_js_comments(red_tpl_bang_a) != strip_js_comments(red_tpl_bang_b)
+        and strip_js_comments(red_dot_comment_a) is not None
+        and strip_js_comments(red_dot_comment_a)
+        != strip_js_comments(red_dot_comment_b),
     )
     red_textarea_a = (
         "<template>\n  <textarea data-x=/><!-- old --></textarea>\n</template>\n"
