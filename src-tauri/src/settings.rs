@@ -885,18 +885,10 @@ mod tests {
     /// later full-object save cannot resurrect state the backend never wrote.
     #[test]
     fn failed_disk_write_does_not_publish_memory() {
-        let dir = std::env::temp_dir().join(format!(
-            "glogger-settings-write-pin-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_support::TempDirGuard::new("glogger-settings-write-pin");
         // Construct while settings.json is absent (defaults), then make the
         // path a directory so every subsequent disk write fails.
-        let manager = SettingsManager::new(dir.clone()).unwrap();
+        let manager = SettingsManager::new(dir.path().to_path_buf()).unwrap();
         std::fs::create_dir(dir.join("settings.json")).unwrap();
         let before = manager.get();
 
@@ -914,21 +906,12 @@ mod tests {
         full.setup_completed = true;
         assert!(manager.update(full, manager.get().revision).is_err());
         assert_eq!(manager.get().setup_completed, before.setup_completed);
-
-        std::fs::remove_dir_all(dir).ok();
     }
 
-    fn temp_manager(tag: &str) -> (std::path::PathBuf, Arc<SettingsManager>) {
-        let dir = std::env::temp_dir().join(format!(
-            "glogger-settings-revision-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let manager = Arc::new(SettingsManager::new(dir.clone()).unwrap());
+    fn temp_manager(tag: &str) -> (crate::test_support::TempDirGuard, Arc<SettingsManager>) {
+        let dir =
+            crate::test_support::TempDirGuard::new(&format!("glogger-settings-revision-{tag}"));
+        let manager = Arc::new(SettingsManager::new(dir.path().to_path_buf()).unwrap());
         (dir, manager)
     }
 
@@ -957,7 +940,6 @@ mod tests {
         let written = manager.update(fresh, 0).unwrap();
         assert_eq!(written.revision, 1);
         assert!(manager.get().setup_completed);
-        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
@@ -1001,7 +983,6 @@ mod tests {
         assert_eq!(cleared.revision, 3);
         assert_eq!(cleared.db_path, None);
         assert!(cleared.auto_tail_chat);
-        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
@@ -1027,7 +1008,6 @@ mod tests {
             .unwrap();
         assert_eq!(written.revision, 1);
         assert!(manager.get().setup_completed);
-        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
@@ -1054,7 +1034,6 @@ mod tests {
 
         assert_eq!(manager.get().revision, 0);
         assert!(!dir.join("settings.json").exists());
-        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
@@ -1078,7 +1057,6 @@ mod tests {
             .update_patch(serde_json::json!({ "setup_completed": true }), 1)
             .unwrap();
         assert_eq!(noop.revision, 1);
-        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
@@ -1099,7 +1077,7 @@ mod tests {
 
     #[test]
     fn concurrent_checked_writers_serialize_one_wins_one_gets_fresh() {
-        let (dir, manager) = temp_manager("checked");
+        let (_dir, manager) = temp_manager("checked");
         let left = manager.clone();
         let right = manager.clone();
         let a = std::thread::spawn(move || {
@@ -1125,12 +1103,11 @@ mod tests {
         let final_settings = manager.get();
         assert_eq!(final_settings.revision, 1);
         assert!(final_settings.auto_tail_chat || final_settings.auto_tail_player_log);
-        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
     fn concurrent_patch_writers_serialize_one_wins_one_gets_fresh() {
-        let (dir, manager) = temp_manager("patch-concurrent");
+        let (_dir, manager) = temp_manager("patch-concurrent");
         let left = manager.clone();
         let right = manager.clone();
         let a = std::thread::spawn(move || {
@@ -1150,12 +1127,11 @@ mod tests {
         let final_settings = manager.get();
         assert_eq!(final_settings.revision, 1);
         assert!(final_settings.setup_completed || final_settings.auto_tail_chat);
-        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
     fn concurrent_unchecked_writers_both_apply_under_lock() {
-        let (dir, manager) = temp_manager("unchecked");
+        let (_dir, manager) = temp_manager("unchecked");
         let left = manager.clone();
         let right = manager.clone();
         let a = std::thread::spawn(move || {
@@ -1179,7 +1155,6 @@ mod tests {
         let final_settings = manager.get();
         assert_eq!(final_settings.revision, 2);
         assert!(final_settings.auto_tail_chat && final_settings.auto_tail_player_log);
-        std::fs::remove_dir_all(dir).ok();
     }
 }
 

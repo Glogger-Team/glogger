@@ -33,6 +33,8 @@ mod stall_aggregations;
 mod stall_year_resolver;
 mod startup_profile;
 mod survey;
+#[cfg(test)]
+mod test_support;
 mod time_utils;
 mod trip_router;
 mod unified_search;

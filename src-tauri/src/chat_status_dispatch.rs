@@ -3006,13 +3006,24 @@ mod tests {
             .unwrap();
         assert_eq!(delta2, 10);
         drop(conn);
-        // Re-scan inserts nothing new.
+        // Re-scan inserts nothing new (production scan semantics: no currency accrual).
         for m in &msgs {
-            let mut st = state(&mut arena, &mut dmg);
-            dispatch(&pool, &gd, Some(&id()), m, ts, &mut st);
+            let mut st = state_scan(&mut arena, &mut dmg);
+            dispatch_scan(&pool, &gd, Some(&id()), m, ts, &mut st);
         }
-        let mut st = state(&mut arena, &mut dmg);
-        dispatch(&pool, &gd, Some(&id()), &poop, ts, &mut st);
+        {
+            let conn = pool.get_write().unwrap();
+            let delta3: i64 = conn
+                .query_row(
+                    "SELECT delta_since FROM currency_estimate WHERE character_name = 'Alice'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(delta3, 10, "re-scan must not accrue currency");
+        }
+        let mut st = state_scan(&mut arena, &mut dmg);
+        dispatch_scan(&pool, &gd, Some(&id()), &poop, ts, &mut st);
         let conn = pool.get_write().unwrap();
         let loot2: i64 = conn
             .query_row(

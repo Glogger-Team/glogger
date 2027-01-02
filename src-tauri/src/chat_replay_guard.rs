@@ -46,20 +46,10 @@ mod tests {
     const HERO: (&str, &str) = ("GuardHero", "Dreva");
     const ALT: (&str, &str) = ("OtherAlt", "OtherAltServer");
 
-    fn test_pool() -> (DbPool, std::path::PathBuf) {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static SEQ: AtomicU64 = AtomicU64::new(0);
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let path = std::env::temp_dir().join(format!(
-            "glogger_replay_guard_test_{}_{nanos}_{n}.db",
-            std::process::id()
-        ));
-        let pool = init_pool(path.clone(), None).expect("init pool");
-        (pool, path)
+    fn test_pool() -> (crate::test_support::TempDbGuard, DbPool) {
+        let db = crate::test_support::TempDbGuard::new("glogger_replay_guard_test");
+        let pool = init_pool(db.path().to_path_buf(), None).expect("init pool");
+        (db, pool)
     }
 
     fn game_data() -> GameDataState {
@@ -591,7 +581,7 @@ mod tests {
 
     #[test]
     fn session_scale_chat_replay_converges() {
-        let (pool, path) = test_pool();
+        let (_db, pool) = test_pool();
         let gd = game_data();
         seed_skill(&gd, "Carpentry", 16);
         seed_skill(&gd, "Aberration Anatomy", 39);
@@ -790,11 +780,6 @@ mod tests {
         assert_quest_completions(&pool);
 
         drop(pool);
-        for suffix in ["", "-wal", "-shm", "-journal"] {
-            let mut victim = path.as_os_str().to_owned();
-            victim.push(suffix);
-            let _ = std::fs::remove_file(victim);
-        }
     }
 
     /// Out-of-order sub-pass (TODO 198): the same recorded session with
@@ -819,7 +804,7 @@ mod tests {
     /// is pinned by `chat_twin` unit tests.
     #[test]
     fn session_scale_replay_converges_json_first() {
-        let (pool, path) = test_pool();
+        let (_db, pool) = test_pool();
         let gd = game_data();
         seed_skill(&gd, "Carpentry", 16);
         seed_skill(&gd, "Aberration Anatomy", 39);
@@ -982,11 +967,6 @@ mod tests {
         assert_eq!(ledger_rows(&pool, ALT.0, ALT.1), 1, "alt ledger stable");
 
         drop(pool);
-        for suffix in ["", "-wal", "-shm", "-journal"] {
-            let mut victim = path.as_os_str().to_owned();
-            victim.push(suffix);
-            let _ = std::fs::remove_file(victim);
-        }
     }
 
     /// Shuffled-arrival sub-pass (TODO 254): JSON-first arrival with the
@@ -1006,7 +986,7 @@ mod tests {
     /// this one goes red on the exact claimed pairs.
     #[test]
     fn session_scale_replay_converges_json_first_shuffled() {
-        let (pool, path) = test_pool();
+        let (_db, pool) = test_pool();
         let gd = game_data();
         seed_skill(&gd, "Carpentry", 16);
         seed_skill(&gd, "Aberration Anatomy", 39);
@@ -1154,11 +1134,6 @@ mod tests {
         assert_claimed_pairs(&pool);
 
         drop(pool);
-        for suffix in ["", "-wal", "-shm", "-journal"] {
-            let mut victim = path.as_os_str().to_owned();
-            victim.push(suffix);
-            let _ = std::fs::remove_file(victim);
-        }
     }
 
     /// English-first shuffled sub-pass (TODO 255): all English rows insert
@@ -1175,7 +1150,7 @@ mod tests {
     /// `session_scale_chat_replay_converges` stays green.
     #[test]
     fn session_scale_replay_converges_english_first_shuffled() {
-        let (pool, path) = test_pool();
+        let (_db, pool) = test_pool();
         let gd = game_data();
         seed_skill(&gd, "Carpentry", 16);
         seed_skill(&gd, "Aberration Anatomy", 39);
@@ -1304,11 +1279,6 @@ mod tests {
         assert_claimed_pairs(&pool);
 
         drop(pool);
-        for suffix in ["", "-wal", "-shm", "-journal"] {
-            let mut victim = path.as_os_str().to_owned();
-            victim.push(suffix);
-            let _ = std::fs::remove_file(victim);
-        }
     }
 
     /// Dropped-twin sub-pass (TODO 255): JSON-first arrival with one
@@ -1326,7 +1296,7 @@ mod tests {
     /// are unchanged); exactly one pair — the dropped twin's — is absent.
     #[test]
     fn session_scale_replay_converges_json_first_dropped_twin() {
-        let (pool, path) = test_pool();
+        let (_db, pool) = test_pool();
         let gd = game_data();
         seed_skill(&gd, "Carpentry", 16);
         seed_skill(&gd, "Aberration Anatomy", 39);
@@ -1492,10 +1462,5 @@ mod tests {
         assert_claimed_pairs_excluding(&pool, Some(&dropped_json));
 
         drop(pool);
-        for suffix in ["", "-wal", "-shm", "-journal"] {
-            let mut victim = path.as_os_str().to_owned();
-            victim.push(suffix);
-            let _ = std::fs::remove_file(victim);
-        }
     }
 }

@@ -3449,22 +3449,9 @@ mod session_identity_tests {
     /// start in the same tick, so a shared `glogger_catch_up_login_test_*`
     /// prefix let two `seed_pool` callers open one DB — rows from one test
     /// leaked into the other's assertion (v1.3.8 Windows gate flake).
-    fn unique_temp_path(prefix: &str, ext: &str) -> std::path::PathBuf {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static SEQ: AtomicU64 = AtomicU64::new(0);
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        // Nanos kept for human-sortable names; pid + counter carry uniqueness.
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        std::env::temp_dir().join(format!("{prefix}_{}_{nanos}_{n}.{ext}", std::process::id()))
-    }
-
     /// Write a temp `Chat-*.log` set and return the dir holding it.
-    fn write_chat_dir(files: &[(&str, &[&str])]) -> std::path::PathBuf {
-        let dir = unique_temp_path("glogger_chat_scan_test", "d");
-        std::fs::create_dir_all(&dir).unwrap();
+    fn write_chat_dir(files: &[(&str, &[&str])]) -> crate::test_support::TempDirGuard {
+        let dir = crate::test_support::TempDirGuard::new("glogger_chat_scan_test");
         for (name, lines) in files {
             std::fs::write(dir.join(name), format!("{}\n", lines.join("\n"))).unwrap();
         }
@@ -3478,11 +3465,11 @@ mod session_identity_tests {
          VALUES ('TestPlayer', 'Dreva', 'manual', 1)";
 
     /// A temp pool seeded with a `user_characters` INSERT.
-    fn seed_pool(insert: &str) -> (DbPool, std::path::PathBuf) {
-        let path = unique_temp_path("glogger_catch_up_login_test", "db");
-        let pool = crate::db::init_pool(path.clone(), Some(0)).expect("init pool");
+    fn seed_pool(insert: &str) -> (crate::test_support::TempDbGuard, DbPool) {
+        let db = crate::test_support::TempDbGuard::new("glogger_catch_up_login_test");
+        let pool = crate::db::init_pool(db.path().to_path_buf(), Some(0)).expect("init pool");
         pool.get_write().unwrap().execute(insert, []).unwrap();
-        (pool, path)
+        (db, pool)
     }
 
     /// Fresh game state seeded like the coordinator's (settings' character+server).
@@ -3496,9 +3483,9 @@ mod session_identity_tests {
     /// Two servers for the selected character (the picker's active one older than
     /// the other's `updated_at`) plus one row for an alt on a server no other row
     /// uses — the three tie-breakers in the resolver, in different orders.
-    fn seed() -> (DbPool, std::path::PathBuf) {
-        let path = unique_temp_path("glogger_session_server_test", "db");
-        let pool = crate::db::init_pool(path.clone(), Some(0)).expect("init pool");
+    fn seed() -> (crate::test_support::TempDbGuard, DbPool) {
+        let db = crate::test_support::TempDbGuard::new("glogger_session_server_test");
+        let pool = crate::db::init_pool(db.path().to_path_buf(), Some(0)).expect("init pool");
         {
             let conn = pool.get_write().unwrap();
             conn.execute(
@@ -3510,12 +3497,12 @@ mod session_identity_tests {
             )
             .unwrap();
         }
-        (pool, path)
+        (db, pool)
     }
 
     #[test]
     fn session_server() {
-        let (db, path) = seed();
+        let (_db_guard, db) = seed();
         let row = |server: &str| SessionServerLookup::Row(server.to_string());
 
         // (a) The server already in use wins, even though another row is newer.
@@ -3561,7 +3548,6 @@ mod session_identity_tests {
 
         // Drop the pool first: Windows won't delete a file with an open handle.
         drop(db);
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
@@ -3598,8 +3584,6 @@ mod session_identity_tests {
             map.get("OtherAlt").map(String::as_str),
             Some("OtherAltServer")
         );
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3627,7 +3611,7 @@ mod session_identity_tests {
         );
 
         // The picker's row, and nothing at all for the alt.
-        let (pool, db_path) = seed_pool(PICKER_ROW);
+        let (_db, pool) = seed_pool(PICKER_ROW);
         let mut gs = game_state("TestPlayer", "Dreva");
 
         assert_eq!(
@@ -3688,13 +3672,11 @@ mod session_identity_tests {
 
         // Drop the pool first: Windows won't delete a file with an open handle.
         drop(pool);
-        let _ = std::fs::remove_file(&db_path);
-        let _ = std::fs::remove_dir_all(&chat_dir);
     }
 
     #[test]
     fn catch_up_login_clears_the_adopted_inventory_slice() {
-        let (pool, db_path) = seed_pool(PICKER_ROW);
+        let (_db, pool) = seed_pool(PICKER_ROW);
         let mut gs = game_state("TestPlayer", "Dreva");
 
         let seed_inventory = |character: &str, instance_id: i64| {
@@ -3742,11 +3724,10 @@ mod session_identity_tests {
 
         // Drop the pool first: Windows won't delete a file with an open handle.
         drop(pool);
-        let _ = std::fs::remove_file(&db_path);
     }
     #[test]
     fn catch_up_login_preserves_snapshot_inventory() {
-        let (pool, db_path) = seed_pool(PICKER_ROW);
+        let (_db, pool) = seed_pool(PICKER_ROW);
         let mut gs = game_state("TestPlayer", "Dreva");
 
         // Same slice, two provenances: an obsolete log-derived row and a
@@ -3785,12 +3766,11 @@ mod session_identity_tests {
         );
 
         drop(pool);
-        let _ = std::fs::remove_file(&db_path);
     }
 
     #[test]
     fn catch_up_login_unknown_character_keeps_the_server_in_use() {
-        let (pool, db_path) = seed_pool(PICKER_ROW);
+        let (_db, pool) = seed_pool(PICKER_ROW);
         let mut gs = game_state("TestPlayer", "Dreva");
 
         let source = apply_catch_up_login(
@@ -3806,13 +3786,12 @@ mod session_identity_tests {
         assert_eq!(gs.get_active_character(), Some("Ghost"));
 
         drop(pool);
-        let _ = std::fs::remove_file(&db_path);
     }
 
     #[test]
     fn catch_up_login_never_borrows_another_characters_marker() {
         // The alt has a row (and the scan knows its server); TestPlayer has none.
-        let (pool, db_path) = seed_pool(
+        let (_db, pool) = seed_pool(
             "INSERT INTO user_characters (character_name, server_name, source, is_active)
              VALUES ('OtherAlt', 'OtherAltServer', 'login', 0)",
         );
@@ -3829,7 +3808,6 @@ mod session_identity_tests {
         assert_eq!(gs.get_active_server(), Some("Dreva"));
 
         drop(pool);
-        let _ = std::fs::remove_file(&db_path);
     }
 
     #[test]
@@ -4209,46 +4187,8 @@ mod retryable_switch_tests {
     /// Panic-safe temp-dir guard: `Drop` removes the directory (best-effort)
     /// even when an assertion unwinds. Bind it before the pool/app/coordinator
     /// so it drops last, after SQLite and watchers have closed their handles.
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl std::ops::Deref for TempDirGuard {
-        type Target = std::path::Path;
-
-        fn deref(&self) -> &std::path::Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
-
-    fn tmpdir(tag: &str) -> TempDirGuard {
-        // Fresh per invocation: pid+counter alone is reused after PID recycle,
-        // so a prior run whose best-effort Drop cleanup failed can leave a
-        // same-named directory with stale fixtures. `create_dir` refuses to
-        // reuse an existing directory; nanos keep the retried name distinct.
-        loop {
-            let n = SEQ.fetch_add(1, Ordering::Relaxed);
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos();
-            let dir = std::env::temp_dir().join(format!(
-                "retryable_switch_{}_{}_{nanos}_{n}",
-                tag,
-                std::process::id()
-            ));
-            match std::fs::create_dir(&dir) {
-                Ok(()) => break TempDirGuard { path: dir },
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => panic!("tmp dir {}: {e}", dir.display()),
-            }
-        }
+    fn tmpdir(tag: &str) -> crate::test_support::TempDirGuard {
+        crate::test_support::TempDirGuard::new(&format!("retryable_switch_{tag}"))
     }
 
     /// Login marker plus caller-supplied plain chat lines. Plain lines
@@ -4886,48 +4826,8 @@ mod retryable_player_drain_tests {
     /// Panic-safe temp-dir guard: `Drop` removes the directory (best-effort)
     /// even when an assertion unwinds. Bind it before the pool/app/coordinator
     /// so it drops last, after SQLite and watchers have closed their handles.
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl std::ops::Deref for TempDirGuard {
-        type Target = std::path::Path;
-
-        fn deref(&self) -> &std::path::Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
-
-    fn tmpdir(tag: &str) -> TempDirGuard {
-        // Fresh per invocation: pid+counter alone is reused after PID recycle,
-        // so a prior run whose best-effort Drop cleanup failed can leave a
-        // same-named directory with stale fixtures (e.g. a leftover
-        // Chat-missing.log made missing_switch_target_stashed_and_retried's
-        // first poll succeed). `create_dir` refuses to reuse an existing
-        // directory; nanos keep the retried name distinct.
-        loop {
-            let n = SEQ.fetch_add(1, Ordering::Relaxed);
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos();
-            let dir = std::env::temp_dir().join(format!(
-                "retryable_player_drain_{}_{}_{nanos}_{n}",
-                tag,
-                std::process::id()
-            ));
-            match std::fs::create_dir(&dir) {
-                Ok(()) => break TempDirGuard { path: dir },
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => panic!("tmp dir {}: {e}", dir.display()),
-            }
-        }
+    fn tmpdir(tag: &str) -> crate::test_support::TempDirGuard {
+        crate::test_support::TempDirGuard::new(&format!("retryable_player_drain_{tag}"))
     }
 
     /// Login marker plus caller-supplied plain chat lines (same surface as
