@@ -2543,6 +2543,38 @@
 			}
 		]
 	},
+	"recipe_11024": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_11025": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_11026": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_11027": {
+		"entries": [
+			{
+				"itemTypeId": 3896,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_1103": {
 		"entries": [
 			{
@@ -2756,6 +2788,38 @@
 			{
 				"npc": "NPC_Trekker",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_11204": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_11205": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_11206": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_11207": {
+		"entries": [
+			{
+				"itemTypeId": 3897,
+				"type": "Item"
 			}
 		]
 	},
@@ -3115,6 +3179,14 @@
 			}
 		]
 	},
+	"recipe_11411": {
+		"entries": [
+			{
+				"itemTypeId": 3649,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_1143": {
 		"entries": [
 			{
@@ -3255,6 +3327,14 @@
 			}
 		]
 	},
+	"recipe_11511": {
+		"entries": [
+			{
+				"itemTypeId": 3650,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_1152": {
 		"entries": [
 			{
@@ -3323,6 +3403,14 @@
 		"entries": [
 			{
 				"itemTypeId": 3660,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_11531": {
+		"entries": [
+			{
+				"itemTypeId": 3661,
 				"type": "Item"
 			}
 		]
@@ -3467,6 +3555,14 @@
 		"entries": [
 			{
 				"itemTypeId": 3645,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_11611": {
+		"entries": [
+			{
+				"itemTypeId": 3648,
 				"type": "Item"
 			}
 		]
@@ -6522,6 +6618,50 @@
 			}
 		]
 	},
+	"recipe_1295": {
+		"entries": [
+			{
+				"itemTypeId": 3491,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1296": {
+		"entries": [
+			{
+				"itemTypeId": 3492,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1297": {
+		"entries": [
+			{
+				"questId": 45168,
+				"type": "Quest"
+			},
+			{
+				"questId": 45176,
+				"type": "Quest"
+			}
+		]
+	},
+	"recipe_1298": {
+		"entries": [
+			{
+				"itemTypeId": 2572,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1299": {
+		"entries": [
+			{
+				"itemTypeId": 2573,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_13": {
 		"entries": [
 			{
@@ -6938,6 +7078,14 @@
 			}
 		]
 	},
+	"recipe_1311": {
+		"entries": [
+			{
+				"npc": "NPC_Bendith",
+				"type": "Training"
+			}
+		]
+	},
 	"recipe_13110": {
 		"entries": [
 			{
@@ -6990,6 +7138,14 @@
 		"entries": [
 			{
 				"npc": "NPC_Jerasen",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_1312": {
+		"entries": [
+			{
+				"npc": "NPC_Bendith",
 				"type": "Training"
 			}
 		]
@@ -7054,6 +7210,14 @@
 			}
 		]
 	},
+	"recipe_1313": {
+		"entries": [
+			{
+				"npc": "NPC_Bendith",
+				"type": "Training"
+			}
+		]
+	},
 	"recipe_13130": {
 		"entries": [
 			{
@@ -7074,6 +7238,22 @@
 		"entries": [
 			{
 				"npc": "NPC_Jerasen",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_1314": {
+		"entries": [
+			{
+				"npc": "NPC_Bendith",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_1315": {
+		"entries": [
+			{
+				"npc": "NPC_Ichin",
 				"type": "Training"
 			}
 		]
@@ -7146,6 +7326,14 @@
 			}
 		]
 	},
+	"recipe_1316": {
+		"entries": [
+			{
+				"npc": "NPC_Ichin",
+				"type": "Training"
+			}
+		]
+	},
 	"recipe_13160": {
 		"entries": [
 			{
@@ -7166,6 +7354,14 @@
 		"entries": [
 			{
 				"npc": "NPC_Jerasen",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_1317": {
+		"entries": [
+			{
+				"npc": "NPC_Ichin",
 				"type": "Training"
 			}
 		]
@@ -7199,6 +7395,14 @@
 			{
 				"itemTypeId": 3279,
 				"type": "Item"
+			}
+		]
+	},
+	"recipe_1318": {
+		"entries": [
+			{
+				"npc": "NPC_Bendith",
+				"type": "Training"
 			}
 		]
 	},
@@ -7250,6 +7454,14 @@
 			}
 		]
 	},
+	"recipe_1319": {
+		"entries": [
+			{
+				"npc": "NPC_Bendith",
+				"type": "Training"
+			}
+		]
+	},
 	"recipe_132": {
 		"entries": [
 			{
@@ -7257,6 +7469,9 @@
 				"type": "Training"
 			}
 		]
+	},
+	"recipe_1320": {
+		"entries": [ ]
 	},
 	"recipe_13201": {
 		"entries": [
@@ -7327,6 +7542,25 @@
 			{
 				"npc": "NPC_JurlBlackhammer",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1321": {
+		"entries": [ ]
+	},
+	"recipe_1322": {
+		"entries": [
+			{
+				"itemTypeId": 3061,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1323": {
+		"entries": [
+			{
+				"itemTypeId": 3062,
+				"type": "Item"
 			}
 		]
 	},
@@ -8007,6 +8241,14 @@
 			{
 				"npc": "NPC_Felmer",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1351": {
+		"entries": [
+			{
+				"itemTypeId": 3231,
+				"type": "Item"
 			}
 		]
 	},
@@ -8926,6 +9168,14 @@
 			}
 		]
 	},
+	"recipe_1401": {
+		"entries": [
+			{
+				"itemTypeId": 2401,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14010": {
 		"entries": [
 			{
@@ -8998,6 +9248,30 @@
 			}
 		]
 	},
+	"recipe_1402": {
+		"entries": [
+			{
+				"itemTypeId": 2401,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1403": {
+		"entries": [
+			{
+				"itemTypeId": 2402,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1404": {
+		"entries": [
+			{
+				"itemTypeId": 2402,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14046": {
 		"entries": [
 			{
@@ -9026,6 +9300,14 @@
 		"entries": [
 			{
 				"itemTypeId": 3324,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1405": {
+		"entries": [
+			{
+				"itemTypeId": 2403,
 				"type": "Item"
 			}
 		]
@@ -9075,6 +9357,14 @@
 			{
 				"npc": "NPC_SamVeilmoor",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1406": {
+		"entries": [
+			{
+				"itemTypeId": 2403,
+				"type": "Item"
 			}
 		]
 	},
@@ -9150,6 +9440,22 @@
 			}
 		]
 	},
+	"recipe_1407": {
+		"entries": [
+			{
+				"itemTypeId": 2404,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1408": {
+		"entries": [
+			{
+				"itemTypeId": 2404,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14081": {
 		"entries": [
 			{
@@ -9214,6 +9520,22 @@
 			}
 		]
 	},
+	"recipe_1409": {
+		"entries": [
+			{
+				"itemTypeId": 2405,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1410": {
+		"entries": [
+			{
+				"itemTypeId": 2405,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14104": {
 		"entries": [
 			{
@@ -9262,6 +9584,14 @@
 			}
 		]
 	},
+	"recipe_1411": {
+		"entries": [
+			{
+				"itemTypeId": 2406,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14110": {
 		"entries": [
 			{
@@ -9283,6 +9613,14 @@
 			{
 				"npc": "NPC_SamVeilmoor",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1412": {
+		"entries": [
+			{
+				"itemTypeId": 2406,
+				"type": "Item"
 			}
 		]
 	},
@@ -9358,6 +9696,22 @@
 			}
 		]
 	},
+	"recipe_1413": {
+		"entries": [
+			{
+				"itemTypeId": 2407,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1414": {
+		"entries": [
+			{
+				"itemTypeId": 2407,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14146": {
 		"entries": [
 			{
@@ -9390,6 +9744,14 @@
 			}
 		]
 	},
+	"recipe_1415": {
+		"entries": [
+			{
+				"itemTypeId": 2408,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14150": {
 		"entries": [
 			{
@@ -9411,6 +9773,14 @@
 			{
 				"npc": "NPC_SamVeilmoor",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1416": {
+		"entries": [
+			{
+				"itemTypeId": 2408,
+				"type": "Item"
 			}
 		]
 	},
@@ -9446,6 +9816,14 @@
 			}
 		]
 	},
+	"recipe_1417": {
+		"entries": [
+			{
+				"itemTypeId": 2409,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14170": {
 		"entries": [
 			{
@@ -9470,6 +9848,22 @@
 			}
 		]
 	},
+	"recipe_1418": {
+		"entries": [
+			{
+				"itemTypeId": 2409,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1419": {
+		"entries": [
+			{
+				"itemTypeId": 2410,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_142": {
 		"entries": [
 			{
@@ -9478,11 +9872,99 @@
 			}
 		]
 	},
+	"recipe_1420": {
+		"entries": [
+			{
+				"itemTypeId": 2410,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1421": {
+		"entries": [
+			{
+				"itemTypeId": 2411,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1422": {
+		"entries": [
+			{
+				"itemTypeId": 2411,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1423": {
+		"entries": [
+			{
+				"itemTypeId": 2412,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1424": {
+		"entries": [
+			{
+				"itemTypeId": 2412,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1425": {
+		"entries": [
+			{
+				"itemTypeId": 2413,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1426": {
+		"entries": [
+			{
+				"itemTypeId": 2413,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1427": {
+		"entries": [
+			{
+				"itemTypeId": 2414,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1428": {
+		"entries": [
+			{
+				"itemTypeId": 2414,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1429": {
+		"entries": [
+			{
+				"itemTypeId": 2415,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_143": {
 		"entries": [
 			{
 				"npc": "NPC_Fainor",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1430": {
+		"entries": [
+			{
+				"itemTypeId": 2415,
+				"type": "Item"
 			}
 		]
 	},
@@ -9626,6 +10108,14 @@
 			}
 		]
 	},
+	"recipe_1431": {
+		"entries": [
+			{
+				"itemTypeId": 2416,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14310": {
 		"entries": [
 			{
@@ -9730,6 +10220,14 @@
 			}
 		]
 	},
+	"recipe_1432": {
+		"entries": [
+			{
+				"itemTypeId": 2416,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14320": {
 		"entries": [
 			{
@@ -9775,6 +10273,14 @@
 			{
 				"npc": "NPC_Jerasen",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1433": {
+		"entries": [
+			{
+				"itemTypeId": 2417,
+				"type": "Item"
 			}
 		]
 	},
@@ -9850,6 +10356,22 @@
 			}
 		]
 	},
+	"recipe_1434": {
+		"entries": [
+			{
+				"itemTypeId": 2417,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1435": {
+		"entries": [
+			{
+				"itemTypeId": 2418,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14351": {
 		"entries": [
 			{
@@ -9922,6 +10444,38 @@
 			}
 		]
 	},
+	"recipe_1436": {
+		"entries": [
+			{
+				"itemTypeId": 2418,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1437": {
+		"entries": [
+			{
+				"itemTypeId": 2419,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1438": {
+		"entries": [
+			{
+				"itemTypeId": 2419,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1439": {
+		"entries": [
+			{
+				"itemTypeId": 2420,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14391": {
 		"entries": [
 			{
@@ -9974,6 +10528,14 @@
 			}
 		]
 	},
+	"recipe_1440": {
+		"entries": [
+			{
+				"itemTypeId": 2420,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14408": {
 		"entries": [
 			{
@@ -9999,6 +10561,14 @@
 			{
 				"npc": "NPC_ThimblePete",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1441": {
+		"entries": [
+			{
+				"itemTypeId": 2421,
+				"type": "Item"
 			}
 		]
 	},
@@ -10078,6 +10648,14 @@
 			}
 		]
 	},
+	"recipe_1442": {
+		"entries": [
+			{
+				"itemTypeId": 2421,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14420": {
 		"entries": [
 			{
@@ -10098,6 +10676,14 @@
 		"entries": [
 			{
 				"itemTypeId": 2632,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1443": {
+		"entries": [
+			{
+				"itemTypeId": 2422,
 				"type": "Item"
 			}
 		]
@@ -10166,6 +10752,22 @@
 			}
 		]
 	},
+	"recipe_1444": {
+		"entries": [
+			{
+				"itemTypeId": 2422,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1445": {
+		"entries": [
+			{
+				"itemTypeId": 2423,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14452": {
 		"entries": [
 			{
@@ -10227,6 +10829,22 @@
 			{
 				"npc": "NPC_JurlBlackhammer",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1446": {
+		"entries": [
+			{
+				"itemTypeId": 2423,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1447": {
+		"entries": [
+			{
+				"itemTypeId": 2424,
+				"type": "Item"
 			}
 		]
 	},
@@ -10302,6 +10920,14 @@
 			}
 		]
 	},
+	"recipe_1448": {
+		"entries": [
+			{
+				"itemTypeId": 2424,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14480": {
 		"entries": [
 			{
@@ -10358,11 +10984,35 @@
 			}
 		]
 	},
+	"recipe_1449": {
+		"entries": [
+			{
+				"itemTypeId": 2425,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_145": {
 		"entries": [
 			{
 				"npc": "NPC_Fainor",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1450": {
+		"entries": [
+			{
+				"itemTypeId": 2425,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1451": {
+		"entries": [
+			{
+				"itemTypeId": 2426,
+				"type": "Item"
 			}
 		]
 	},
@@ -10435,6 +11085,14 @@
 			{
 				"npc": "NPC_Kodan",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1452": {
+		"entries": [
+			{
+				"itemTypeId": 2426,
+				"type": "Item"
 			}
 		]
 	},
@@ -10518,6 +11176,14 @@
 			}
 		]
 	},
+	"recipe_1453": {
+		"entries": [
+			{
+				"itemTypeId": 2427,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14530": {
 		"entries": [
 			{
@@ -10547,6 +11213,22 @@
 			{
 				"npc": "NPC_WinstonVeilmoor",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1454": {
+		"entries": [
+			{
+				"itemTypeId": 2427,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_1455": {
+		"entries": [
+			{
+				"itemTypeId": 3229,
+				"type": "Item"
 			}
 		]
 	},
@@ -10619,6 +11301,14 @@
 			{
 				"npc": "NPC_Legs",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1456": {
+		"entries": [
+			{
+				"itemTypeId": 3089,
+				"type": "Item"
 			}
 		]
 	},
@@ -10702,6 +11392,14 @@
 			}
 		]
 	},
+	"recipe_1457": {
+		"entries": [
+			{
+				"itemTypeId": 3088,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14570": {
 		"entries": [
 			{
@@ -10715,6 +11413,14 @@
 			{
 				"npc": "NPC_JurlBlackhammer",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1458": {
+		"entries": [
+			{
+				"itemTypeId": 3087,
+				"type": "Item"
 			}
 		]
 	},
@@ -10766,6 +11472,14 @@
 			}
 		]
 	},
+	"recipe_1459": {
+		"entries": [
+			{
+				"itemTypeId": 3086,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_14590": {
 		"entries": [
 			{
@@ -10795,6 +11509,14 @@
 			{
 				"npc": "NPC_Fainor",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1460": {
+		"entries": [
+			{
+				"itemTypeId": 3085,
+				"type": "Item"
 			}
 		]
 	},
@@ -10846,6 +11568,14 @@
 			}
 		]
 	},
+	"recipe_1461": {
+		"entries": [
+			{
+				"questId": 44201,
+				"type": "Quest"
+			}
+		]
+	},
 	"recipe_14610": {
 		"entries": [
 			{
@@ -10867,6 +11597,14 @@
 			{
 				"npc": "NPC_SamVeilmoor",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1462": {
+		"entries": [
+			{
+				"questId": 44202,
+				"type": "Quest"
 			}
 		]
 	},
@@ -10942,6 +11680,14 @@
 			}
 		]
 	},
+	"recipe_1463": {
+		"entries": [
+			{
+				"questId": 44203,
+				"type": "Quest"
+			}
+		]
+	},
 	"recipe_14630": {
 		"entries": [
 			{
@@ -10982,6 +11728,14 @@
 			}
 		]
 	},
+	"recipe_1464": {
+		"entries": [
+			{
+				"questId": 44204,
+				"type": "Quest"
+			}
+		]
+	},
 	"recipe_14647": {
 		"entries": [
 			{
@@ -11003,6 +11757,14 @@
 			{
 				"npc": "NPC_TremmondBlackhammer",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1465": {
+		"entries": [
+			{
+				"questId": 44205,
+				"type": "Quest"
 			}
 		]
 	},
@@ -11046,6 +11808,14 @@
 			}
 		]
 	},
+	"recipe_1466": {
+		"entries": [
+			{
+				"questId": 44206,
+				"type": "Quest"
+			}
+		]
+	},
 	"recipe_14668": {
 		"entries": [
 			{
@@ -11059,6 +11829,14 @@
 			{
 				"npc": "NPC_TremmondBlackhammer",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1467": {
+		"entries": [
+			{
+				"questId": 44207,
+				"type": "Quest"
 			}
 		]
 	},
@@ -11102,6 +11880,14 @@
 			}
 		]
 	},
+	"recipe_1468": {
+		"entries": [
+			{
+				"questId": 44208,
+				"type": "Quest"
+			}
+		]
+	},
 	"recipe_14688": {
 		"entries": [
 			{
@@ -11115,6 +11901,14 @@
 			{
 				"npc": "NPC_TremmondBlackhammer",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1469": {
+		"entries": [
+			{
+				"questId": 44209,
+				"type": "Quest"
 			}
 		]
 	},
@@ -11166,6 +11960,14 @@
 			}
 		]
 	},
+	"recipe_1470": {
+		"entries": [
+			{
+				"questId": 44210,
+				"type": "Quest"
+			}
+		]
+	},
 	"recipe_14708": {
 		"entries": [
 			{
@@ -11178,6 +11980,14 @@
 		"entries": [
 			{
 				"questId": 27402,
+				"type": "Quest"
+			}
+		]
+	},
+	"recipe_1471": {
+		"entries": [
+			{
+				"questId": 44211,
 				"type": "Quest"
 			}
 		]
@@ -11222,6 +12032,14 @@
 			}
 		]
 	},
+	"recipe_1472": {
+		"entries": [
+			{
+				"questId": 44212,
+				"type": "Quest"
+			}
+		]
+	},
 	"recipe_14728": {
 		"entries": [
 			{
@@ -11234,6 +12052,14 @@
 		"entries": [
 			{
 				"questId": 27402,
+				"type": "Quest"
+			}
+		]
+	},
+	"recipe_1473": {
+		"entries": [
+			{
+				"questId": 44213,
 				"type": "Quest"
 			}
 		]
@@ -11278,6 +12104,46 @@
 			}
 		]
 	},
+	"recipe_1474": {
+		"entries": [
+			{
+				"questId": 44214,
+				"type": "Quest"
+			}
+		]
+	},
+	"recipe_1475": {
+		"entries": [
+			{
+				"questId": 44215,
+				"type": "Quest"
+			}
+		]
+	},
+	"recipe_1476": {
+		"entries": [
+			{
+				"questId": 44216,
+				"type": "Quest"
+			}
+		]
+	},
+	"recipe_1477": {
+		"entries": [
+			{
+				"questId": 44217,
+				"type": "Quest"
+			}
+		]
+	},
+	"recipe_1478": {
+		"entries": [
+			{
+				"questId": 44218,
+				"type": "Quest"
+			}
+		]
+	},
 	"recipe_14788": {
 		"entries": [
 			{
@@ -11291,6 +12157,14 @@
 			{
 				"itemTypeId": 2721,
 				"type": "Item"
+			}
+		]
+	},
+	"recipe_1479": {
+		"entries": [
+			{
+				"questId": 44219,
+				"type": "Quest"
 			}
 		]
 	},
@@ -11379,6 +12253,14 @@
 			{
 				"npc": "NPC_Braigon",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_1480": {
+		"entries": [
+			{
+				"questId": 44220,
+				"type": "Quest"
 			}
 		]
 	},
@@ -15078,6 +15960,22 @@
 			}
 		]
 	},
+	"recipe_16580": {
+		"entries": [
+			{
+				"itemTypeId": 3347,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16581": {
+		"entries": [
+			{
+				"itemTypeId": 3348,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_16584": {
 		"entries": [
 			{
@@ -15122,6 +16020,22 @@
 		"entries": [
 			{
 				"itemTypeId": 3346,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16590": {
+		"entries": [
+			{
+				"itemTypeId": 3347,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16591": {
+		"entries": [
+			{
+				"itemTypeId": 3348,
 				"type": "Item"
 			}
 		]
@@ -15183,6 +16097,22 @@
 			}
 		]
 	},
+	"recipe_16600": {
+		"entries": [
+			{
+				"itemTypeId": 3357,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16601": {
+		"entries": [
+			{
+				"itemTypeId": 3358,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_16604": {
 		"entries": [
 			{
@@ -15227,6 +16157,22 @@
 		"entries": [
 			{
 				"itemTypeId": 3356,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16610": {
+		"entries": [
+			{
+				"itemTypeId": 3357,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16611": {
+		"entries": [
+			{
+				"itemTypeId": 3358,
 				"type": "Item"
 			}
 		]
@@ -15279,6 +16225,22 @@
 			}
 		]
 	},
+	"recipe_16620": {
+		"entries": [
+			{
+				"itemTypeId": 3367,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16621": {
+		"entries": [
+			{
+				"itemTypeId": 3368,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_16624": {
 		"entries": [
 			{
@@ -15323,6 +16285,22 @@
 		"entries": [
 			{
 				"itemTypeId": 3366,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16630": {
+		"entries": [
+			{
+				"itemTypeId": 3367,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16631": {
+		"entries": [
+			{
+				"itemTypeId": 3368,
 				"type": "Item"
 			}
 		]
@@ -15375,6 +16353,22 @@
 			}
 		]
 	},
+	"recipe_16640": {
+		"entries": [
+			{
+				"itemTypeId": 3377,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16641": {
+		"entries": [
+			{
+				"itemTypeId": 3378,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_16644": {
 		"entries": [
 			{
@@ -15419,6 +16413,22 @@
 		"entries": [
 			{
 				"itemTypeId": 3376,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16650": {
+		"entries": [
+			{
+				"itemTypeId": 3377,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16651": {
+		"entries": [
+			{
+				"itemTypeId": 3378,
 				"type": "Item"
 			}
 		]
@@ -15479,6 +16489,22 @@
 			}
 		]
 	},
+	"recipe_16660": {
+		"entries": [
+			{
+				"itemTypeId": 2569,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16661": {
+		"entries": [
+			{
+				"itemTypeId": 2570,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_16664": {
 		"entries": [
 			{
@@ -15523,6 +16549,22 @@
 		"entries": [
 			{
 				"itemTypeId": 2566,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16670": {
+		"entries": [
+			{
+				"itemTypeId": 2569,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16671": {
+		"entries": [
+			{
+				"itemTypeId": 2570,
 				"type": "Item"
 			}
 		]
@@ -16115,6 +17157,38 @@
 	"recipe_16887": {
 		"entries": [ ]
 	},
+	"recipe_16891": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_16892": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_16893": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_16894": {
+		"entries": [
+			{
+				"itemTypeId": 3900,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_169": {
 		"entries": [
 			{
@@ -16159,6 +17233,14 @@
 		"entries": [
 			{
 				"itemTypeId": 3465,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_16980": {
+		"entries": [
+			{
+				"itemTypeId": 3471,
 				"type": "Item"
 			}
 		]
@@ -17485,6 +18567,38 @@
 			}
 		]
 	},
+	"recipe_18034": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_18035": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_18036": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_18037": {
+		"entries": [
+			{
+				"itemTypeId": 3898,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_18081": {
 		"entries": [
 			{
@@ -17677,6 +18791,46 @@
 			}
 		]
 	},
+	"recipe_18104": {
+		"entries": [
+			{
+				"itemTypeId": 2789,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_18105": {
+		"entries": [
+			{
+				"itemTypeId": 2790,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_18106": {
+		"entries": [
+			{
+				"itemTypeId": 2791,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_18107": {
+		"entries": [
+			{
+				"itemTypeId": 2792,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_18108": {
+		"entries": [
+			{
+				"itemTypeId": 2793,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_18111": {
 		"entries": [
 			{
@@ -17817,6 +18971,46 @@
 		"entries": [
 			{
 				"itemTypeId": 2818,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_18129": {
+		"entries": [
+			{
+				"itemTypeId": 2819,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_18130": {
+		"entries": [
+			{
+				"itemTypeId": 2820,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_18131": {
+		"entries": [
+			{
+				"itemTypeId": 2821,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_18132": {
+		"entries": [
+			{
+				"itemTypeId": 2822,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_18133": {
+		"entries": [
+			{
+				"itemTypeId": 2823,
 				"type": "Item"
 			}
 		]
@@ -18090,6 +19284,38 @@
 			{
 				"npc": "NPC_WinstonVeilmoor",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_19041": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_19042": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_19043": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_19044": {
+		"entries": [
+			{
+				"itemTypeId": 3899,
+				"type": "Item"
 			}
 		]
 	},
@@ -19341,6 +20567,38 @@
 			}
 		]
 	},
+	"recipe_19501": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_19502": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_19503": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_19504": {
+		"entries": [
+			{
+				"itemTypeId": 3895,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_19505": {
 		"entries": [
 			{
@@ -19377,6 +20635,14 @@
 		"entries": [
 			{
 				"itemTypeId": 3466,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_19510": {
+		"entries": [
+			{
+				"itemTypeId": 3473,
 				"type": "Item"
 			}
 		]
@@ -19421,6 +20687,14 @@
 			}
 		]
 	},
+	"recipe_19520": {
+		"entries": [
+			{
+				"itemTypeId": 3473,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_19525": {
 		"entries": [
 			{
@@ -19457,6 +20731,14 @@
 		"entries": [
 			{
 				"itemTypeId": 3455,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_19530": {
+		"entries": [
+			{
+				"itemTypeId": 3456,
 				"type": "Item"
 			}
 		]
@@ -19501,6 +20783,14 @@
 			}
 		]
 	},
+	"recipe_19540": {
+		"entries": [
+			{
+				"itemTypeId": 3456,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_19545": {
 		"entries": [
 			{
@@ -19537,6 +20827,14 @@
 		"entries": [
 			{
 				"itemTypeId": 3467,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_19550": {
+		"entries": [
+			{
+				"itemTypeId": 3474,
 				"type": "Item"
 			}
 		]
@@ -19581,6 +20879,14 @@
 			}
 		]
 	},
+	"recipe_19560": {
+		"entries": [
+			{
+				"itemTypeId": 3474,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_19565": {
 		"entries": [
 			{
@@ -19621,6 +20927,14 @@
 			}
 		]
 	},
+	"recipe_19570": {
+		"entries": [
+			{
+				"itemTypeId": 3471,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_19585": {
 		"entries": [
 			{
@@ -19657,6 +20971,14 @@
 		"entries": [
 			{
 				"itemTypeId": 3468,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_19590": {
+		"entries": [
+			{
+				"itemTypeId": 3475,
 				"type": "Item"
 			}
 		]
@@ -19706,6 +21028,14 @@
 			{
 				"npc": "NPC_Selaxi",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_19600": {
+		"entries": [
+			{
+				"itemTypeId": 3475,
+				"type": "Item"
 			}
 		]
 	},
@@ -19773,6 +21103,14 @@
 			}
 		]
 	},
+	"recipe_19620": {
+		"entries": [
+			{
+				"itemTypeId": 3472,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_19625": {
 		"entries": [
 			{
@@ -19810,6 +21148,50 @@
 			{
 				"itemTypeId": 3469,
 				"type": "Item"
+			}
+		]
+	},
+	"recipe_19630": {
+		"entries": [
+			{
+				"itemTypeId": 3472,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_19636": {
+		"entries": [
+			{
+				"itemTypeId": 3470,
+				"type": "Item"
+			},
+			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_19637": {
+		"entries": [
+			{
+				"itemTypeId": 3470,
+				"type": "Item"
+			},
+			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_19638": {
+		"entries": [
+			{
+				"itemTypeId": 3470,
+				"type": "Item"
+			},
+			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
 			}
 		]
 	},
@@ -20399,6 +21781,9 @@
 	"recipe_19945": {
 		"entries": [ ]
 	},
+	"recipe_19946": {
+		"entries": [ ]
+	},
 	"recipe_19951": {
 		"entries": [
 			{
@@ -20417,6 +21802,9 @@
 		"entries": [ ]
 	},
 	"recipe_19955": {
+		"entries": [ ]
+	},
+	"recipe_19956": {
 		"entries": [ ]
 	},
 	"recipe_19961": {
@@ -20459,6 +21847,14 @@
 			}
 		]
 	},
+	"recipe_19966": {
+		"entries": [
+			{
+				"npc": "NPC_Crall",
+				"type": "Training"
+			}
+		]
+	},
 	"recipe_19971": {
 		"entries": [
 			{
@@ -20492,6 +21888,14 @@
 		]
 	},
 	"recipe_19975": {
+		"entries": [
+			{
+				"npc": "NPC_Crall",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_19976": {
 		"entries": [
 			{
 				"npc": "NPC_Crall",
@@ -20543,11 +21947,563 @@
 			}
 		]
 	},
+	"recipe_20101": {
+		"entries": [
+			{
+				"skill": "Shieldwright",
+				"type": "Skill"
+			}
+		]
+	},
+	"recipe_20102": {
+		"entries": [ ]
+	},
+	"recipe_20103": {
+		"entries": [ ]
+	},
+	"recipe_20104": {
+		"entries": [ ]
+	},
+	"recipe_20105": {
+		"entries": [ ]
+	},
+	"recipe_20106": {
+		"entries": [ ]
+	},
+	"recipe_20107": {
+		"entries": [ ]
+	},
+	"recipe_20111": {
+		"entries": [
+			{
+				"skill": "Shieldwright",
+				"type": "Skill"
+			}
+		]
+	},
+	"recipe_20112": {
+		"entries": [ ]
+	},
+	"recipe_20113": {
+		"entries": [ ]
+	},
+	"recipe_20114": {
+		"entries": [ ]
+	},
+	"recipe_20115": {
+		"entries": [ ]
+	},
+	"recipe_20116": {
+		"entries": [ ]
+	},
+	"recipe_20117": {
+		"entries": [ ]
+	},
+	"recipe_20121": {
+		"entries": [
+			{
+				"skill": "Shieldwright",
+				"type": "Skill"
+			}
+		]
+	},
+	"recipe_20122": {
+		"entries": [ ]
+	},
+	"recipe_20123": {
+		"entries": [ ]
+	},
+	"recipe_20124": {
+		"entries": [ ]
+	},
+	"recipe_20125": {
+		"entries": [ ]
+	},
+	"recipe_20126": {
+		"entries": [ ]
+	},
+	"recipe_20127": {
+		"entries": [ ]
+	},
+	"recipe_20131": {
+		"entries": [
+			{
+				"skill": "Shieldwright",
+				"type": "Skill"
+			}
+		]
+	},
+	"recipe_20132": {
+		"entries": [ ]
+	},
+	"recipe_20133": {
+		"entries": [ ]
+	},
+	"recipe_20134": {
+		"entries": [ ]
+	},
+	"recipe_20135": {
+		"entries": [ ]
+	},
+	"recipe_20136": {
+		"entries": [ ]
+	},
+	"recipe_20137": {
+		"entries": [ ]
+	},
+	"recipe_20141": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20142": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20143": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20144": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20145": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20146": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20147": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20151": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20152": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20153": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20154": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20155": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20156": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20157": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_20161": {
+		"entries": [
+			{
+				"itemTypeId": 2915,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20162": {
+		"entries": [
+			{
+				"itemTypeId": 2916,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20163": {
+		"entries": [
+			{
+				"itemTypeId": 2917,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20164": {
+		"entries": [
+			{
+				"itemTypeId": 2918,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20165": {
+		"entries": [
+			{
+				"itemTypeId": 2919,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20166": {
+		"entries": [
+			{
+				"itemTypeId": 2920,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20167": {
+		"entries": [
+			{
+				"itemTypeId": 2921,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20171": {
+		"entries": [
+			{
+				"itemTypeId": 2915,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20172": {
+		"entries": [
+			{
+				"itemTypeId": 2916,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20173": {
+		"entries": [
+			{
+				"itemTypeId": 2917,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20174": {
+		"entries": [
+			{
+				"itemTypeId": 2918,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20175": {
+		"entries": [
+			{
+				"itemTypeId": 2919,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20176": {
+		"entries": [
+			{
+				"itemTypeId": 2920,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20177": {
+		"entries": [
+			{
+				"itemTypeId": 2921,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20181": {
+		"entries": [
+			{
+				"itemTypeId": 2901,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20182": {
+		"entries": [
+			{
+				"itemTypeId": 2902,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20183": {
+		"entries": [
+			{
+				"itemTypeId": 2903,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20184": {
+		"entries": [
+			{
+				"itemTypeId": 2904,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20185": {
+		"entries": [
+			{
+				"itemTypeId": 2905,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20186": {
+		"entries": [
+			{
+				"itemTypeId": 2906,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20187": {
+		"entries": [
+			{
+				"itemTypeId": 2907,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20191": {
+		"entries": [
+			{
+				"itemTypeId": 2901,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20192": {
+		"entries": [
+			{
+				"itemTypeId": 2902,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20193": {
+		"entries": [
+			{
+				"itemTypeId": 2903,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20194": {
+		"entries": [
+			{
+				"itemTypeId": 2904,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20195": {
+		"entries": [
+			{
+				"itemTypeId": 2905,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20196": {
+		"entries": [
+			{
+				"itemTypeId": 2906,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20197": {
+		"entries": [
+			{
+				"itemTypeId": 2907,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_202": {
 		"entries": [
 			{
 				"npc": "NPC_MushroomJack",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_20201": {
+		"entries": [
+			{
+				"itemTypeId": 2908,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20202": {
+		"entries": [
+			{
+				"itemTypeId": 2909,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20203": {
+		"entries": [
+			{
+				"itemTypeId": 2910,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20204": {
+		"entries": [
+			{
+				"itemTypeId": 2911,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20205": {
+		"entries": [
+			{
+				"itemTypeId": 2912,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20206": {
+		"entries": [
+			{
+				"itemTypeId": 2913,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20207": {
+		"entries": [
+			{
+				"itemTypeId": 2914,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20211": {
+		"entries": [
+			{
+				"itemTypeId": 2908,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20212": {
+		"entries": [
+			{
+				"itemTypeId": 2909,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20213": {
+		"entries": [
+			{
+				"itemTypeId": 2910,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20214": {
+		"entries": [
+			{
+				"itemTypeId": 2911,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20215": {
+		"entries": [
+			{
+				"itemTypeId": 2912,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20216": {
+		"entries": [
+			{
+				"itemTypeId": 2913,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_20217": {
+		"entries": [
+			{
+				"itemTypeId": 2914,
+				"type": "Item"
 			}
 		]
 	},
@@ -20818,6 +22774,78 @@
 			{
 				"npc": "NPC_JaimeFatholm",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_21131": {
+		"entries": [
+			{
+				"npc": "NPC_Lamashu",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_21132": {
+		"entries": [
+			{
+				"npc": "NPC_Lamashu",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_21133": {
+		"entries": [
+			{
+				"npc": "NPC_Lamashu",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_21134": {
+		"entries": [
+			{
+				"npc": "NPC_Lamashu",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_21135": {
+		"entries": [
+			{
+				"npc": "NPC_Lamashu",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_21136": {
+		"entries": [
+			{
+				"npc": "NPC_Solgribue",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_21137": {
+		"entries": [
+			{
+				"npc": "NPC_Solgribue",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_21138": {
+		"entries": [
+			{
+				"itemTypeId": 2695,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_21139": {
+		"entries": [
+			{
+				"itemTypeId": 2696,
+				"type": "Item"
 			}
 		]
 	},
@@ -22241,6 +24269,14 @@
 		"entries": [
 			{
 				"npc": "NPC_SerHackley",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_22651": {
+		"entries": [
+			{
+				"npc": "NPC_FarsightFlemmings",
 				"type": "Training"
 			}
 		]
@@ -24055,10 +26091,6 @@
 	"recipe_25031": {
 		"entries": [
 			{
-				"npc": "NPC_PitreFerrence",
-				"type": "Training"
-			},
-			{
 				"npc": "NPC_SirHughes",
 				"type": "Training"
 			}
@@ -24066,10 +26098,6 @@
 	},
 	"recipe_25032": {
 		"entries": [
-			{
-				"npc": "NPC_PitreFerrence",
-				"type": "Training"
-			},
 			{
 				"npc": "NPC_SirHughes",
 				"type": "Training"
@@ -24315,7 +26343,7 @@
 	"recipe_25213": {
 		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"npc": "NPC_FarsightFlemmings",
 				"type": "Training"
 			}
 		]
@@ -24323,7 +26351,7 @@
 	"recipe_25214": {
 		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"npc": "NPC_FarsightFlemmings",
 				"type": "Training"
 			}
 		]
@@ -24369,6 +26397,14 @@
 		]
 	},
 	"recipe_25226": {
+		"entries": [
+			{
+				"npc": "NPC_FarsightFlemmings",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_25231": {
 		"entries": [
 			{
 				"npc": "NPC_FarsightFlemmings",
@@ -24709,10 +26745,6 @@
 			{
 				"npc": "NPC_JurlBlackhammer",
 				"type": "Training"
-			},
-			{
-				"npc": "NPC_PitreFerrence",
-				"type": "Training"
 			}
 		]
 	},
@@ -24784,6 +26816,14 @@
 		"entries": [
 			{
 				"npc": "NPC_LeahBowman",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_25534": {
+		"entries": [
+			{
+				"npc": "NPC_FalkrinOverstrike",
 				"type": "Training"
 			}
 		]
@@ -24897,6 +26937,14 @@
 			{
 				"questId": 44123,
 				"type": "Quest"
+			}
+		]
+	},
+	"recipe_25624": {
+		"entries": [
+			{
+				"npc": "NPC_JustinSmoot",
+				"type": "Training"
 			}
 		]
 	},
@@ -25032,11 +27080,107 @@
 			}
 		]
 	},
+	"recipe_25671": {
+		"entries": [
+			{
+				"npc": "NPC_RebeccahTheWhisperer",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_25681": {
+		"entries": [
+			{
+				"itemTypeId": 3691,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_25682": {
+		"entries": [
+			{
+				"itemTypeId": 3692,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_25683": {
+		"entries": [
+			{
+				"itemTypeId": 3693,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_25684": {
+		"entries": [
+			{
+				"itemTypeId": 3694,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_25685": {
+		"entries": [
+			{
+				"itemTypeId": 3695,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_25686": {
+		"entries": [
+			{
+				"itemTypeId": 3696,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_25687": {
+		"entries": [
+			{
+				"itemTypeId": 3697,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_25688": {
+		"entries": [
+			{
+				"itemTypeId": 3698,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_25689": {
+		"entries": [
+			{
+				"itemTypeId": 3699,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_25690": {
+		"entries": [
+			{
+				"itemTypeId": 3700,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_257": {
 		"entries": [
 			{
 				"npc": "NPC_Voo",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_25711": {
+		"entries": [
+			{
+				"itemTypeId": 3584,
+				"type": "Item"
 			}
 		]
 	},
@@ -25225,6 +27369,22 @@
 			{
 				"npc": "NPC_RebeccahTheWhisperer",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_26023": {
+		"entries": [
+			{
+				"questId": 29022,
+				"type": "Quest"
+			}
+		]
+	},
+	"recipe_26024": {
+		"entries": [
+			{
+				"questId": 29022,
+				"type": "Quest"
 			}
 		]
 	},
@@ -26095,7 +28255,7 @@
 	"recipe_26904": {
 		"entries": [
 			{
-				"questId": 29651,
+				"questId": 29652,
 				"type": "Quest"
 			}
 		]
@@ -27536,6 +29696,15 @@
 	"recipe_30029": {
 		"entries": [ ]
 	},
+	"recipe_30030": {
+		"entries": [ ]
+	},
+	"recipe_30031": {
+		"entries": [ ]
+	},
+	"recipe_30032": {
+		"entries": [ ]
+	},
 	"recipe_301": {
 		"entries": [
 			{
@@ -28222,6 +30391,22 @@
 		"entries": [
 			{
 				"itemTypeId": 3172,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_465": {
+		"entries": [
+			{
+				"npc": "NPC_RatkinBeggar",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"recipe_466": {
+		"entries": [
+			{
+				"itemTypeId": 3588,
 				"type": "Item"
 			}
 		]
@@ -29570,6 +31755,10 @@
 	"recipe_601": {
 		"entries": [
 			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
+			},
+			{
 				"npc": "NPC_Velkort",
 				"type": "Training"
 			},
@@ -29742,6 +31931,10 @@
 	"recipe_603": {
 		"entries": [
 			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
+			},
+			{
 				"npc": "NPC_Velkort",
 				"type": "Training"
 			},
@@ -29833,6 +32026,10 @@
 	},
 	"recipe_604": {
 		"entries": [
+			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
+			},
 			{
 				"npc": "NPC_Velkort",
 				"type": "Training"
@@ -29926,6 +32123,10 @@
 	"recipe_605": {
 		"entries": [
 			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
+			},
+			{
 				"npc": "NPC_Velkort",
 				"type": "Training"
 			},
@@ -30017,6 +32218,10 @@
 	},
 	"recipe_606": {
 		"entries": [
+			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
+			},
 			{
 				"npc": "NPC_Velkort",
 				"type": "Training"
@@ -30110,6 +32315,10 @@
 	"recipe_607": {
 		"entries": [
 			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
+			},
+			{
 				"npc": "NPC_Velkort",
 				"type": "Training"
 			},
@@ -30194,6 +32403,10 @@
 	"recipe_608": {
 		"entries": [
 			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
+			},
+			{
 				"npc": "NPC_Velkort",
 				"type": "Training"
 			},
@@ -30205,6 +32418,10 @@
 	},
 	"recipe_609": {
 		"entries": [
+			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
+			},
 			{
 				"npc": "NPC_Velkort",
 				"type": "Training"
@@ -30226,6 +32443,10 @@
 	"recipe_610": {
 		"entries": [
 			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
+			},
+			{
 				"npc": "NPC_Velkort",
 				"type": "Training"
 			},
@@ -30238,6 +32459,10 @@
 	"recipe_611": {
 		"entries": [
 			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
+			},
+			{
 				"npc": "NPC_Velkort",
 				"type": "Training"
 			},
@@ -30249,6 +32474,10 @@
 	},
 	"recipe_612": {
 		"entries": [
+			{
+				"npc": "NPC_SmokeTail",
+				"type": "Training"
+			},
 			{
 				"npc": "NPC_Velkort",
 				"type": "Training"
@@ -30898,7 +33127,7 @@
 	"recipe_6671": {
 		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"npc": "NPC_LeonDasterre",
 				"type": "Training"
 			}
 		]
@@ -30906,7 +33135,7 @@
 	"recipe_6672": {
 		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"npc": "NPC_LeonDasterre",
 				"type": "Training"
 			}
 		]
@@ -30914,7 +33143,7 @@
 	"recipe_6673": {
 		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"npc": "NPC_LeonDasterre",
 				"type": "Training"
 			}
 		]
@@ -30922,7 +33151,7 @@
 	"recipe_6674": {
 		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"npc": "NPC_LeonDasterre",
 				"type": "Training"
 			}
 		]
@@ -30930,7 +33159,7 @@
 	"recipe_6675": {
 		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"npc": "NPC_LeonDasterre",
 				"type": "Training"
 			}
 		]
@@ -30938,7 +33167,7 @@
 	"recipe_6676": {
 		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"npc": "NPC_LeonDasterre",
 				"type": "Training"
 			}
 		]
@@ -30946,7 +33175,7 @@
 	"recipe_6677": {
 		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"npc": "NPC_LeonDasterre",
 				"type": "Training"
 			}
 		]
@@ -30954,7 +33183,7 @@
 	"recipe_6678": {
 		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"npc": "NPC_LeonDasterre",
 				"type": "Training"
 			}
 		]
@@ -30962,7 +33191,7 @@
 	"recipe_6679": {
 		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"npc": "NPC_LeonDasterre",
 				"type": "Training"
 			}
 		]
@@ -30970,7 +33199,7 @@
 	"recipe_6680": {
 		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"npc": "NPC_LeonDasterre",
 				"type": "Training"
 			}
 		]
@@ -30978,7 +33207,39 @@
 	"recipe_6681": {
 		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"npc": "NPC_MeghanOlliver",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_6691": {
+		"entries": [
+			{
+				"npc": "NPC_LeonDasterre",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_6692": {
+		"entries": [
+			{
+				"npc": "NPC_LeonDasterre",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_6693": {
+		"entries": [
+			{
+				"npc": "NPC_LeonDasterre",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_6694": {
+		"entries": [
+			{
+				"npc": "NPC_LeonDasterre",
 				"type": "Training"
 			}
 		]
@@ -31893,6 +34154,14 @@
 			}
 		]
 	},
+	"recipe_7207": {
+		"entries": [
+			{
+				"npc": "NPC_StromFarblood",
+				"type": "Training"
+			}
+		]
+	},
 	"recipe_721": {
 		"entries": [
 			{
@@ -32350,6 +34619,22 @@
 			}
 		]
 	},
+	"recipe_751": {
+		"entries": [
+			{
+				"itemTypeId": 3051,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_752": {
+		"entries": [
+			{
+				"itemTypeId": 3052,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_7571": {
 		"entries": [
 			{
@@ -32498,6 +34783,14 @@
 		"entries": [
 			{
 				"npc": "NPC_FerrisBlueheart",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_7701": {
+		"entries": [
+			{
+				"npc": "NPC_Sem",
 				"type": "Training"
 			}
 		]
@@ -32743,6 +35036,14 @@
 		]
 	},
 	"recipe_7832": {
+		"entries": [
+			{
+				"npc": "NPC_Ragabir",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_7833": {
 		"entries": [
 			{
 				"npc": "NPC_Ragabir",
@@ -33026,11 +35327,103 @@
 			}
 		]
 	},
+	"recipe_7905": {
+		"entries": [
+			{
+				"npc": "NPC_StromFarblood",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_7906": {
+		"entries": [
+			{
+				"itemTypeId": 3589,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_7907": {
+		"entries": [
+			{
+				"itemTypeId": 3590,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_7908": {
+		"entries": [
+			{
+				"itemTypeId": 3591,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_7909": {
+		"entries": [
+			{
+				"itemTypeId": 3592,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_7910": {
+		"entries": [
+			{
+				"itemTypeId": 3593,
+				"type": "Item"
+			}
+		]
+	},
 	"recipe_7931": {
 		"entries": [
 			{
 				"npc": "NPC_CynthiaRolfe",
 				"type": "Training"
+			}
+		]
+	},
+	"recipe_7932": {
+		"entries": [
+			{
+				"itemTypeId": 3598,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_7933": {
+		"entries": [
+			{
+				"questId": 29162,
+				"type": "Quest"
+			}
+		]
+	},
+	"recipe_7934": {
+		"entries": [
+			{
+				"itemTypeId": 3585,
+				"type": "Item"
+			},
+			{
+				"npc": "NPC_Squidlips",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_7935": {
+		"entries": [
+			{
+				"itemTypeId": 3586,
+				"type": "Item"
+			}
+		]
+	},
+	"recipe_7936": {
+		"entries": [
+			{
+				"itemTypeId": 3587,
+				"type": "Item"
 			}
 		]
 	},
@@ -33150,10 +35543,6 @@
 		"entries": [
 			{
 				"npc": "NPC_GrimJim",
-				"type": "Training"
-			},
-			{
-				"npc": "NPC_MarraWoodwright",
 				"type": "Training"
 			}
 		]
@@ -33953,6 +36342,14 @@
 			}
 		]
 	},
+	"recipe_8564": {
+		"entries": [
+			{
+				"npc": "NPC_Jerasen",
+				"type": "Training"
+			}
+		]
+	},
 	"recipe_8571": {
 		"entries": [
 			{
@@ -34209,6 +36606,14 @@
 		"entries": [
 			{
 				"npc": "Altar_Druid",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_906": {
+		"entries": [
+			{
+				"npc": "NPC_JuliusPatton",
 				"type": "Training"
 			}
 		]
@@ -34831,6 +37236,15 @@
 			}
 		]
 	},
+	"recipe_957": {
+		"entries": [
+			{
+				"hangOutId": 22752,
+				"npc": "NPC_Aralorn",
+				"type": "HangOut"
+			}
+		]
+	},
 	"recipe_9571": {
 		"entries": [
 			{
@@ -34875,6 +37289,14 @@
 		"entries": [
 			{
 				"npc": "NPC_Zhao",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_958": {
+		"entries": [
+			{
+				"npc": "NPC_Aralorn",
 				"type": "Training"
 			}
 		]
@@ -35519,6 +37941,30 @@
 			}
 		]
 	},
+	"recipe_9831": {
+		"entries": [
+			{
+				"npc": "NPC_Zhao",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_9832": {
+		"entries": [
+			{
+				"npc": "NPC_Floxie",
+				"type": "Training"
+			}
+		]
+	},
+	"recipe_9833": {
+		"entries": [
+			{
+				"npc": "NPC_TheFloriculturist",
+				"type": "Training"
+			}
+		]
+	},
 	"recipe_9891": {
 		"entries": [
 			{
@@ -35724,6 +38170,14 @@
 			{
 				"itemTypeId": 3049,
 				"type": "Item"
+			}
+		]
+	},
+	"recipe_9951": {
+		"entries": [
+			{
+				"npc": "NPC_Floxie",
+				"type": "Training"
 			}
 		]
 	}

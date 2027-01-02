@@ -62,6 +62,18 @@
 		],
 		"RequirementDescription": "Potions and Alchemy Ingredients"
 	},
+	"ArmorRack": {
+		"Area": "*",
+		"HasAssociatedNpc": false,
+		"ID": 119,
+		"NpcFriendlyName": "Player-Made Armor Rack",
+		"NumSlots": 0,
+		"RequiredItemKeywords": [
+			"Equipment"
+		],
+		"RequirementDescription": "Equipment (Weapons and Armor)",
+		"SpecialType": "Loadout"
+	},
 	"BoxOfSpace": {
 		"Area": "*",
 		"HasAssociatedNpc": false,
@@ -1036,8 +1048,8 @@
 		"Grouping": "AreaStatehelm",
 		"ID": 2004,
 		"Levels": {
-			"BestFriends": 36,
-			"CloseFriends": 48,
+			"BestFriends": 48,
+			"CloseFriends": 36,
 			"Comfortable": 12,
 			"Despised": 0,
 			"Friends": 24,
@@ -1150,7 +1162,8 @@
 		"Area": "AreaKurMountains",
 		"EventLevels": {
 			"RiShinShrine_Storage1On": 25,
-			"RiShinShrine_Storage2On": 50
+			"RiShinShrine_Storage2On": 50,
+			"RiShinShrine_Storage3On": 75
 		},
 		"Grouping": "AreaKurMountains",
 		"ID": 1702,

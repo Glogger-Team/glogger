@@ -1,4224 +1,4385 @@
 {
 	"Title_1": {
-		"Title": "<color=cyan>Game Admin</color>"
+		"Title": "Game Admin"
 	},
 	"Title_101": {
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=white>Content Creator</color>"
+		"Title": "Content Creator"
 	},
 	"Title_102": {
+		"AccountWide": true,
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=cyan>MEGA Master</color>",
+		"SoulWide": true,
+		"Title": "MEGA Master",
 		"Tooltip": "Earned by winning both prize packs from the MEGA Raffles."
 	},
 	"Title_103": {
-		"Title": "<color=cyan>World Boss</color>"
+		"Title": "World Boss"
+	},
+	"Title_104": {
+		"Title": "MEGA Master",
+		"Tooltip": "Earned by winning both prize packs from the MEGA Raffles."
+	},
+	"Title_105": {
+		"AccountWide": true,
+		"SoulWide": true,
+		"Title": "ULTRA Lucky",
+		"Tooltip": "Earned by winning the ULTRA Raffle."
+	},
+	"Title_106": {
+		"Title": "The Ultimate Lucky Bastard",
+		"Tooltip": "Earned by winning the ULTRA Raffle plus both MEGA Raffles."
+	},
+	"Title_107": {
+		"Keywords": [
+			"Lint_NotObtainable"
+		],
+		"Title": "Cult of the Goat",
+		"Tooltip": "Earned by extending the average lifespan of a Scapegoat."
 	},
 	"Title_11": {
-		"Title": "<color=cyan>Volunteer Guide</color>"
+		"Title": "Volunteer Guide"
 	},
 	"Title_15001": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Insane</color>",
+		"Title": "Insane",
 		"Tooltip": "Bestowed directly by a Grand Duke (a Kickstarter backer), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15002": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Magister</color>",
+		"Title": "Magister",
 		"Tooltip": "Bestowed directly by a Grand Duke (a Kickstarter backer), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15003": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Legend</color>",
+		"Title": "The Legend",
 		"Tooltip": "Bestowed directly by a Grand Duke (a Kickstarter backer), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15004": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Rabid</color>",
+		"Title": "Rabid",
 		"Tooltip": "Bestowed directly by a Grand Duke (a Kickstarter backer), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15005": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Showman</color>",
+		"Title": "Showman",
 		"Tooltip": "Bestowed directly by a Grand Duke (a Kickstarter backer), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15007": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Spider Hater</color>",
+		"Title": "Spider Hater",
 		"Tooltip": "Bestowed directly by a Duke (a Kickstarter backer), or via a title-scroll created by the Duke."
 	},
 	"Title_15008": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Master Assassin of Dwyndarre</color>",
+		"Title": "Master Assassin of Dwyndarre",
 		"Tooltip": "Bestowed directly by a Duke (a Kickstarter backer), or via a title-scroll created by the Duke."
 	},
 	"Title_15009": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Watchman</color>",
+		"Title": "The Watchman",
 		"Tooltip": "Bestowed directly by a Duke (a Kickstarter backer), or via a title-scroll created by the Duke."
 	},
 	"Title_15011": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Great Hart</color>",
+		"Title": "Great Hart",
 		"Tooltip": "Bestowed directly by a Duke (a Kickstarter backer), or via a title-scroll created by the Duke."
 	},
 	"Title_15012": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Curmudgeon</color>",
+		"Title": "The Curmudgeon",
 		"Tooltip": "Bestowed directly by a Duke (a Kickstarter backer), or via a title-scroll created by the Duke."
 	},
 	"Title_15013": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dreadnaught</color>",
+		"Title": "Dreadnaught",
 		"Tooltip": "Bestowed directly by a Duke (a Kickstarter backer), or via a title-scroll created by the Duke."
 	},
 	"Title_15014": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Hermit</color>",
+		"Title": "Hermit",
 		"Tooltip": "Bestowed directly by a Duke (a Kickstarter backer), or via a title-scroll created by the Duke."
 	},
 	"Title_15015": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Reality Sculptor</color>",
+		"Title": "Reality Sculptor",
 		"Tooltip": "Bestowed directly by a Duke (a Kickstarter backer), or via a title-scroll created by the Duke."
 	},
 	"Title_15016": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Tribune</color>",
+		"Title": "Tribune",
 		"Tooltip": "Bestowed directly by a Duke (a Kickstarter backer), or via a title-scroll created by the Duke."
 	},
 	"Title_15017": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Elder Goat</color>",
+		"Title": "The Elder Goat",
 		"Tooltip": "Bestowed directly by a Duke (a Kickstarter backer), or via a title-scroll created by the Duke."
 	},
 	"Title_15018": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>First Lord Commander</color>",
+		"Title": "First Lord Commander",
 		"Tooltip": "Bestowed directly by a Lord Commander (a Kickstarter backer), or via a title-scroll created by the Lord Commander."
 	},
 	"Title_15019": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>SPIDERLORD</color>",
+		"Title": "SPIDERLORD",
 		"Tooltip": "Bestowed directly by a Lord Commander (a Kickstarter backer), or via a title-scroll created by the Lord Commander."
 	},
 	"Title_15020": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Accomplished Hobo</color>",
+		"Title": "Accomplished Hobo",
 		"Tooltip": "Bestowed directly by a Lord Commander (a Kickstarter backer), or via a title-scroll created by the Lord Commander."
 	},
 	"Title_15021": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Executive Cheesemonger</color>",
+		"Title": "Executive Cheesemonger",
 		"Tooltip": "Bestowed directly by a Lord Commander (a Kickstarter backer), or via a title-scroll created by the Lord Commander."
 	},
 	"Title_15022": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Endlessly confused</color>",
+		"Title": "Endlessly confused",
 		"Tooltip": "Bestowed directly by a Lord Commander (a Kickstarter backer), or via a title-scroll created by the Lord Commander."
 	},
 	"Title_15023": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>God Slayer</color>",
+		"Title": "God Slayer",
 		"Tooltip": "Bestowed directly by a Lord Commander (a Kickstarter backer), or via a title-scroll created by the Lord Commander."
 	},
 	"Title_15024": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Disciple of The Fist</color>",
+		"Title": "Disciple of The Fist",
 		"Tooltip": "Bestowed directly by a Lord Commander (a Kickstarter backer), or via a title-scroll created by the Lord Commander."
 	},
 	"Title_15025": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Crab-bearer</color>",
+		"Title": "Crab-bearer",
 		"Tooltip": "Bestowed directly by a Lord Commander (a Kickstarter backer), or via a title-scroll created by the Lord Commander."
 	},
 	"Title_15026": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Magnifico</color>",
+		"Title": "Magnifico",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15027": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Foehammer</color>",
+		"Title": "Foehammer",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15028": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Concubine</color>",
+		"Title": "Concubine",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15029": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Deathstalker</color>",
+		"Title": "Deathstalker",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15031": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Unhinged</color>",
+		"Title": "The Unhinged",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15032": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Scotsman</color>",
+		"Title": "The Scotsman",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15033": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Unseen</color>",
+		"Title": "The Unseen",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15034": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Geomancer</color>",
+		"Title": "Geomancer",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15035": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>High Librarian</color>",
+		"Title": "High Librarian",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15036": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Imperator</color>",
+		"Title": "Imperator",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15037": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Angry Skeleton</color>",
+		"Title": "Angry Skeleton",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15038": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Legendary</color>",
+		"Title": "The Legendary",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15039": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Marquis</color>",
+		"Title": "Marquis",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15040": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>LEATH-RI</color>",
+		"Title": "LEATH-RI",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15041": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>War Crow</color>",
+		"Title": "War Crow",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15042": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Renegade Angel</color>",
+		"Title": "Renegade Angel",
 		"Tooltip": "Bestowed directly by a Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15060": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Great Deceiver</color>",
+		"Title": "The Great Deceiver",
 		"Tooltip": "Bestowed directly by an Omegaduke (a Kickstarter backer), or via a title-scroll created by the Omegaduke."
 	},
 	"Title_15061": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Hive Queen</color>",
+		"Title": "The Hive Queen",
 		"Tooltip": "Bestowed directly by an Omegaduke (a Kickstarter backer), or via a title-scroll created by the Omegaduke."
 	},
 	"Title_15062": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dirty Old Man</color>",
+		"Title": "Dirty Old Man",
 		"Tooltip": "Bestowed directly by an Lord (a Kickstarter backer), or via a title-scroll created by the Lord."
 	},
 	"Title_15101": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Meowx Fanclub</color>",
+		"Title": "Meowx Fanclub",
 		"Tooltip": "Bestowed directly by a Duke (an Indiegogo backer), or via a title-scroll created by the Duke."
 	},
 	"Title_15106": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>World Traveler</color>",
+		"Title": "World Traveler",
 		"Tooltip": "Bestowed directly by a Duke (an Indiegogo backer), or via a title-scroll created by the Duke."
 	},
 	"Title_15109": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Ye Olde Magic User</color>",
+		"Title": "Ye Olde Magic User",
 		"Tooltip": "Bestowed directly by a Duke (an Indiegogo backer), or via a title-scroll created by the Duke."
 	},
 	"Title_15201": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Ranger of Gorgon</color>",
+		"Title": "Ranger of Gorgon",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15202": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lamplighter</color>",
+		"Title": "Lamplighter",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15203": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Drowsy</color>",
+		"Title": "Drowsy",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15205": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Oktariot</color>",
+		"Title": "Oktariot",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15206": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Wordspinner</color>",
+		"Title": "Wordspinner",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15207": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Royal Companion</color>",
+		"Title": "Royal Companion",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15208": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Knight of the Woeful  Countenance</color>",
+		"Title": "Knight of the Woeful  Countenance",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15209": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Queenmaker</color>",
+		"Title": "Queenmaker",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15210": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Slayer of Chickens</color>",
+		"Title": "Slayer of Chickens",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15211": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Artifex</color>",
+		"Title": "Artifex",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15212": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Doesn't Want A Title</color>",
+		"Title": "Doesn't Want A Title",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15213": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Og</color>",
+		"Title": "The Og",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15214": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dirt Farmer</color>",
+		"Title": "Dirt Farmer",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15215": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Servant's Accountant</color>",
+		"Title": "The Servant's Accountant",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15216": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lord Wallet Warrior</color>",
+		"Title": "Lord Wallet Warrior",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15217": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Necromonger</color>",
+		"Title": "Necromonger",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15218": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Yarn Bomber</color>",
+		"Title": "Yarn Bomber",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15219": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Expert Cave Explorer</color>",
+		"Title": "Expert Cave Explorer",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15220": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Grind Master</color>",
+		"Title": "Grind Master",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15221": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>MARQUIS DE SADE</color>",
+		"Title": "MARQUIS DE SADE",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15222": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Moon Prayer</color>",
+		"Title": "The Moon Prayer",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15223": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Cheese Hoarder</color>",
+		"Title": "Cheese Hoarder",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15224": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Immortal Invincible Grand Master of Unstoppable Bushido</color>",
+		"Title": "Immortal Invincible Grand Master of Unstoppable Bushido",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15225": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Hero Extraordinaire</color>",
+		"Title": "Hero Extraordinaire",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15226": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Geeky Bugbear</color>",
+		"Title": "Geeky Bugbear",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15227": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Ebonysouled</color>",
+		"Title": "Ebonysouled",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15228": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Fun Fact: i'm a taco!!!!!</color>",
+		"Title": "Fun Fact: i'm a taco!!!!!",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15229": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Last of the Fallen</color>",
+		"Title": "Last of the Fallen",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15230": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Warbound</color>",
+		"Title": "Warbound",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15231": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Tom Fool</color>",
+		"Title": "Tom Fool",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15232": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Elemental Goddess</color>",
+		"Title": "Elemental Goddess",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15233": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dragonmaster</color>",
+		"Title": "Dragonmaster",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15234": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Greatest Toy Maker</color>",
+		"Title": "The Greatest Toy Maker",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15235": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lady of Candor</color>",
+		"Title": "Lady of Candor",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15236": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Longshot</color>",
+		"Title": "Longshot",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15237": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dame Ingenuity</color>",
+		"Title": "Dame Ingenuity",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15238": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Dark Huntress</color>",
+		"Title": "The Dark Huntress",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15239": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Foxfyre</color>",
+		"Title": "Foxfyre",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15240": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Wolfen Prince</color>",
+		"Title": "Wolfen Prince",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15241": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>God of War</color>",
+		"Title": "God of War",
 		"Tooltip": "Bestowed directly by a Grand Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Grand Duke."
 	},
 	"Title_15242": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Ember Mage</color>",
+		"Title": "Ember Mage",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15243": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Master Miner</color>",
+		"Title": "Master Miner",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15244": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>I have the Ursula Curse</color>",
+		"Title": "I have the Ursula Curse",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15245": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Patient</color>",
+		"Title": "The Patient",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15246": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>NO MA'AM</color>",
+		"Title": "NO MA'AM",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15247": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Johnny Appleseed</color>",
+		"Title": "Johnny Appleseed",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15248": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Blade Runner</color>",
+		"Title": "Blade Runner",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15249": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Order of the White Lotus</color>",
+		"Title": "Order of the White Lotus",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15250": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Ubiquitous Spider</color>",
+		"Title": "Ubiquitous Spider",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15251": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Property Circle of Mystics</color>",
+		"Title": "Property Circle of Mystics",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15252": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Highlander</color>",
+		"Title": "Highlander",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15253": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Master of the Drunk Druid Style</color>",
+		"Title": "Master of the Drunk Druid Style",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15254": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Master of All Trades</color>",
+		"Title": "Master of All Trades",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15255": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Completionist</color>",
+		"Title": "The Completionist",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15256": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Seeker of Curiosity</color>",
+		"Title": "Seeker of Curiosity",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15257": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Oracle Of Arisetsu</color>",
+		"Title": "Oracle Of Arisetsu",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15258": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Bearer of Hope</color>",
+		"Title": "Bearer of Hope",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15259": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Grand Huntress of Eltibule</color>",
+		"Title": "Grand Huntress of Eltibule",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15260": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Ranalon Apologist</color>",
+		"Title": "Ranalon Apologist",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15261": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Originator of the Longsword</color>",
+		"Title": "Originator of the Longsword",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15262": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Big Bad Wolf</color>",
+		"Title": "The Big Bad Wolf",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15263": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Needs More Pockets</color>",
+		"Title": "Needs More Pockets",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15264": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Suicidal Ranger</color>",
+		"Title": "The Suicidal Ranger",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15265": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>World Turtle</color>",
+		"Title": "World Turtle",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15266": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Duck Prophet</color>",
+		"Title": "Duck Prophet",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15267": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Unwanted Child of Ormorek</color>",
+		"Title": "Unwanted Child of Ormorek",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15268": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>One Rein To Rule Them</color>",
+		"Title": "One Rein To Rule Them",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15269": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Master Baiter</color>",
+		"Title": "Master Baiter",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15270": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Q of the Continuum</color>",
+		"Title": "Q of the Continuum",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15271": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Wanderer from Exandria</color>",
+		"Title": "Wanderer from Exandria",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15272": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Hot Hands</color>",
+		"Title": "Hot Hands",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15273": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Sorcerer Supreme</color>",
+		"Title": "Sorcerer Supreme",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15274": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lord Fantasm</color>",
+		"Title": "Lord Fantasm",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15275": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Redeemed</color>",
+		"Title": "Redeemed",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15276": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Goonies</color>",
+		"Title": "The Goonies",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15277": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>God of Chaos</color>",
+		"Title": "God of Chaos",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15278": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Silencer</color>",
+		"Title": "Silencer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15279": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Keeper of Vitae</color>",
+		"Title": "Keeper of Vitae",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15280": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Accident Prone</color>",
+		"Title": "Accident Prone",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15281": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Project Gorgon Benefactor</color>",
+		"Title": "Project Gorgon Benefactor",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15282": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Fairy Fish</color>",
+		"Title": "Fairy Fish",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15283": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Crazy Cat Lady</color>",
+		"Title": "Crazy Cat Lady",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15284": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Lightning</color>",
+		"Title": "The Lightning",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15285": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Protector of Rahu</color>",
+		"Title": "Protector of Rahu",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15286": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Servant of N'zoth</color>",
+		"Title": "Servant of N'zoth",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15287": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Ghostbuster</color>",
+		"Title": "Ghostbuster",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15288": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Force of Nature</color>",
+		"Title": "Force of Nature",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15289": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Clapper of Cheeks</color>",
+		"Title": "The Clapper of Cheeks",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15290": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>A God Walking Amongst Mere Mortals</color>",
+		"Title": "A God Walking Amongst Mere Mortals",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15291": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Eater of Tasty Stuff</color>",
+		"Title": "Eater of Tasty Stuff",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15292": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Baconator</color>",
+		"Title": "Baconator",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15293": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Alharth Rebel</color>",
+		"Title": "Alharth Rebel",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15294": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lord of the Trubreed</color>",
+		"Title": "Lord of the Trubreed",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15295": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Meow</color>",
+		"Title": "Meow",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15296": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>BIPED OUTREACH PROGRAM!</color>",
+		"Title": "BIPED OUTREACH PROGRAM!",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15297": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Try It All</color>",
+		"Title": "Try It All",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15298": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Conqueror of Alharth</color>",
+		"Title": "Conqueror of Alharth",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15299": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Insane</color>",
+		"Title": "The Insane",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15300": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Leader of the Elves</color>",
+		"Title": "Leader of the Elves",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15301": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Resident of Animal Town</color>",
+		"Title": "Resident of Animal Town",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15302": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Tip of the Spear</color>",
+		"Title": "The Tip of the Spear",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15303": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>That random person standing over there</color>",
+		"Title": "That random person standing over there",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15304": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Drunken Champion</color>",
+		"Title": "Drunken Champion",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15305": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Friend of the Manatees</color>",
+		"Title": "Friend of the Manatees",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15306": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Free Folk</color>",
+		"Title": "Free Folk",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15307": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Harbinger of the End</color>",
+		"Title": "Harbinger of the End",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15308": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>This isn't even my Final Form</color>",
+		"Title": "This isn't even my Final Form",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15309": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>My common sense is tingling</color>",
+		"Title": "My common sense is tingling",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15310": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Sir</color>",
+		"Title": "Sir",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15311": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Hyperborean</color>",
+		"Title": "Hyperborean",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15312": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Sneak</color>",
+		"Title": "The Sneak",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15313": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Private Detective</color>",
+		"Title": "Private Detective",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15314": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Chomp Chomp</color>",
+		"Title": "Chomp Chomp",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15315": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Crazy Bird Lady</color>",
+		"Title": "Crazy Bird Lady",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15316": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Rouva</color>",
+		"Title": "Rouva",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15317": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Enemy of Enoyos</color>",
+		"Title": "Enemy of Enoyos",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15318": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Devil Who Shoots Across the Sky</color>",
+		"Title": "Devil Who Shoots Across the Sky",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15319": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Trickster</color>",
+		"Title": "The Trickster",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15320": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Turtle</color>",
+		"Title": "Turtle",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15321": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Extra Medium</color>",
+		"Title": "Extra Medium",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15322": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Old Timer</color>",
+		"Title": "Old Timer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15323": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Rodwyne's Rangers</color>",
+		"Title": "Rodwyne's Rangers",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15324": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Elf in Human form</color>",
+		"Title": "Elf in Human form",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15325": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Elven Orgy Lube Dispenser</color>",
+		"Title": "Elven Orgy Lube Dispenser",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15326": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Jynx</color>",
+		"Title": "The Jynx",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15327": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Fox on the Run</color>",
+		"Title": "Fox on the Run",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15328": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Chooser of the Slain</color>",
+		"Title": "Chooser of the Slain",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15329": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Fool On The Hill</color>",
+		"Title": "The Fool On The Hill",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15330": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Emo Makeout Party Finalist</color>",
+		"Title": "Emo Makeout Party Finalist",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15331": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Burmese Assassin</color>",
+		"Title": "Burmese Assassin",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15332": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Glorious Red Leader</color>",
+		"Title": "Glorious Red Leader",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15333": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Moulder of Death</color>",
+		"Title": "Moulder of Death",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15334": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Pleb</color>",
+		"Title": "Pleb",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15335": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dwarven King</color>",
+		"Title": "Dwarven King",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15336": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Adherent of the Patient Mistress</color>",
+		"Title": "Adherent of the Patient Mistress",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15337": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Forsaken by the RNGeezus</color>",
+		"Title": "Forsaken by the RNGeezus",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15338": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Prince of the Alharth Rebels</color>",
+		"Title": "Prince of the Alharth Rebels",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15339": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Packrats R Us</color>",
+		"Title": "Packrats R Us",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15340": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Alharth's Beastmaster</color>",
+		"Title": "Alharth's Beastmaster",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15341": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Arcane Enthusiast</color>",
+		"Title": "Arcane Enthusiast",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15342": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Fae Pride</color>",
+		"Title": "Fae Pride",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15343": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Smells of Rich Mahogany</color>",
+		"Title": "Smells of Rich Mahogany",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15344": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Domesticated Animal</color>",
+		"Title": "Domesticated Animal",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15345": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lazy</color>",
+		"Title": "Lazy",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15346": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dwarf</color>",
+		"Title": "Dwarf",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15347": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lord Love Muffin</color>",
+		"Title": "Lord Love Muffin",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15348": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dazed N Confused</color>",
+		"Title": "Dazed N Confused",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15349": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Magistri Universum</color>",
+		"Title": "Magistri Universum",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15350": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Right Hand of Vecna</color>",
+		"Title": "Right Hand of Vecna",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15351": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dragonspire Merchants</color>",
+		"Title": "Dragonspire Merchants",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15352": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>NO CARRIER</color>",
+		"Title": "NO CARRIER",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15353": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Warlord</color>",
+		"Title": "Warlord",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15354": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Business Bovine</color>",
+		"Title": "Business Bovine",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15355": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Notorious P-I-G</color>",
+		"Title": "Notorious P-I-G",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15356": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lady</color>",
+		"Title": "Lady",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15357": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Son of Aoidh The Spirited</color>",
+		"Title": "Son of Aoidh The Spirited",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15358": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Gorgon's Omen</color>",
+		"Title": "Gorgon's Omen",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15359": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Medical Doctor</color>",
+		"Title": "Medical Doctor",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15360": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Therk</color>",
+		"Title": "Therk",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15361": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Fur Brained Idiot</color>",
+		"Title": "Fur Brained Idiot",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15362": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Cannon Fodder</color>",
+		"Title": "Cannon Fodder",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15363": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Mount and Do</color>",
+		"Title": "Mount and Do",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15364": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>A Cleverly Disguised Lemon</color>",
+		"Title": "A Cleverly Disguised Lemon",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15365": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>My Name is Legion</color>",
+		"Title": "My Name is Legion",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15366": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Funk master</color>",
+		"Title": "Funk master",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15367": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Suspicious</color>",
+		"Title": "Suspicious",
 		"Tooltip": "Bestowed directly by a Duke (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Duke."
 	},
 	"Title_15368": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Mistakes Were Made</color>",
+		"Title": "Mistakes Were Made",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15369": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Party Animal</color>",
+		"Title": "Party Animal",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15370": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lemming</color>",
+		"Title": "Lemming",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15371": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Celestial Soul</color>",
+		"Title": "The Celestial Soul",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15372": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>King of the Alharth Rebels</color>",
+		"Title": "King of the Alharth Rebels",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15373": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Bourbonite</color>",
+		"Title": "Bourbonite",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15374": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Jack of All Trades</color>",
+		"Title": "Jack of All Trades",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15375": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Gorgon minion</color>",
+		"Title": "Gorgon minion",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15376": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>A Little Floofy</color>",
+		"Title": "A Little Floofy",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15377": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Anomaly</color>",
+		"Title": "Anomaly",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15378": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Cat's Meow</color>",
+		"Title": "The Cat's Meow",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15379": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lady Nyaa</color>",
+		"Title": "Lady Nyaa",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15380": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Easily amused</color>",
+		"Title": "Easily amused",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15381": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Fallen Angel</color>",
+		"Title": "Fallen Angel",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15382": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>It's all in the Reflexes</color>",
+		"Title": "It's all in the Reflexes",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15383": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Undomesticated Equines</color>",
+		"Title": "Undomesticated Equines",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15384": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Grinding & Hoarding</color>",
+		"Title": "Grinding & Hoarding",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15385": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Queen of Alternative Ideas</color>",
+		"Title": "Queen of Alternative Ideas",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15386": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>of the Dragon's Nest</color>",
+		"Title": "of the Dragon's Nest",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15387": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>player</color>",
+		"Title": "player",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15388": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Shadow of Alharth</color>",
+		"Title": "Shadow of Alharth",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15389": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Smiling, Proud Wanderer</color>",
+		"Title": "The Smiling, Proud Wanderer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15390": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Friend of the Forest</color>",
+		"Title": "Friend of the Forest",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15391": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>rellepS sdrawkcaB</color>",
+		"Title": "rellepS sdrawkcaB",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15392": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Mommy's Special Boy</color>",
+		"Title": "Mommy's Special Boy",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15393": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Daddy</color>",
+		"Title": "Daddy",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15394": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Master of Carnal Knowledge</color>",
+		"Title": "Master of Carnal Knowledge",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15395": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Secret Order of the Dead Vole</color>",
+		"Title": "Secret Order of the Dead Vole",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15396": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Metamage</color>",
+		"Title": "Metamage",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15397": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Blue Pack</color>",
+		"Title": "Blue Pack",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15398": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Zhia Lian is my Co-Pilot</color>",
+		"Title": "Zhia Lian is my Co-Pilot",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15399": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Here and Queer</color>",
+		"Title": "Here and Queer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15400": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Boop</color>",
+		"Title": "Boop",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15401": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Fury of Gorgon</color>",
+		"Title": "The Fury of Gorgon",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15402": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Queen Of Rats</color>",
+		"Title": "Queen Of Rats",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15403": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Living the dream within a dream.</color>",
+		"Title": "Living the dream within a dream.",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15404": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>PG for Life</color>",
+		"Title": "PG for Life",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15405": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Moon-Faced Assassin of Joy</color>",
+		"Title": "Moon-Faced Assassin of Joy",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15406": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Fuzzy Fluffball</color>",
+		"Title": "Fuzzy Fluffball",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15407": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Ember of Dwyndarre</color>",
+		"Title": "Ember of Dwyndarre",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15408": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Hippocratic</color>",
+		"Title": "Hippocratic",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15409": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Agent of the Black Council</color>",
+		"Title": "Agent of the Black Council",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15410": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Master of Mimes</color>",
+		"Title": "Master of Mimes",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15411": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Rabbit Avenger</color>",
+		"Title": "Rabbit Avenger",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15412": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>XIII</color>",
+		"Title": "XIII",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15413": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>War Monger</color>",
+		"Title": "War Monger",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15414": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Polymath</color>",
+		"Title": "Polymath",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15415": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Coherent</color>",
+		"Title": "The Coherent",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15416": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Ardent</color>",
+		"Title": "The Ardent",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15417": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Pyro Local 819 Union Loyalist</color>",
+		"Title": "Pyro Local 819 Union Loyalist",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15418": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Fancy Beast</color>",
+		"Title": "Fancy Beast",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15419": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Chapter of the Crown Knights</color>",
+		"Title": "Chapter of the Crown Knights",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15420": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Demon Lord</color>",
+		"Title": "Demon Lord",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15421": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Kudos</color>",
+		"Title": "Kudos",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15422": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Moonlit</color>",
+		"Title": "Moonlit",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15423": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Weltenwanderer</color>",
+		"Title": "Weltenwanderer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15424": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Heartstopper</color>",
+		"Title": "Heartstopper",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15425": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Hero of Ravencroft</color>",
+		"Title": "Hero of Ravencroft",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15426": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Master Magician</color>",
+		"Title": "Master Magician",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15427": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dominus Umbra</color>",
+		"Title": "Dominus Umbra",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15428": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>God of Dread</color>",
+		"Title": "God of Dread",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15429": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Gabapentin</color>",
+		"Title": "Gabapentin",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15430": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Of House Tiermont</color>",
+		"Title": "Of House Tiermont",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15431": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dankbuds</color>",
+		"Title": "Dankbuds",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15432": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Skeleton Knight</color>",
+		"Title": "Skeleton Knight",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15433": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Keeper of Forbidden Knowledge</color>",
+		"Title": "Keeper of Forbidden Knowledge",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15434": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dirty Animal</color>",
+		"Title": "Dirty Animal",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15435": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Wolf King</color>",
+		"Title": "Wolf King",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15436": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Doomsayer</color>",
+		"Title": "Doomsayer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15437": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dreams of popping gems into existence</color>",
+		"Title": "Dreams of popping gems into existence",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15438": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Painfully Average</color>",
+		"Title": "Painfully Average",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15439": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Athennna!</color>",
+		"Title": "Athennna!",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15440": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Killer of Green Jello</color>",
+		"Title": "Killer of Green Jello",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15441": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Boogeyman</color>",
+		"Title": "The Boogeyman",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15442": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Murderhobo</color>",
+		"Title": "Murderhobo",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15443": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Doctor of War</color>",
+		"Title": "Doctor of War",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15444": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Permanently Exhausted Pigeon</color>",
+		"Title": "Permanently Exhausted Pigeon",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15445": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>No Taco Left Behind</color>",
+		"Title": "No Taco Left Behind",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15446": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Prospective Artificer</color>",
+		"Title": "Prospective Artificer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15447": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Janky Leg</color>",
+		"Title": "Janky Leg",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15448": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Voivode</color>",
+		"Title": "Voivode",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15449": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Bane of the Dark</color>",
+		"Title": "Bane of the Dark",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15450": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Cabbage Knight</color>",
+		"Title": "Cabbage Knight",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15451": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Wolf of Insight</color>",
+		"Title": "Wolf of Insight",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15452": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>They call me....Tim?</color>",
+		"Title": "They call me....Tim?",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15453": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Flesh Wound Giver</color>",
+		"Title": "Flesh Wound Giver",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15454": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Firestarter</color>",
+		"Title": "Firestarter",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15455": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Tank in Training</color>",
+		"Title": "Tank in Training",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15456": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Season's End</color>",
+		"Title": "Season's End",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15457": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Knight Of Fell</color>",
+		"Title": "Knight Of Fell",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15458": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Shadow of Eminence</color>",
+		"Title": "Shadow of Eminence",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15459": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Maker of Mischief</color>",
+		"Title": "Maker of Mischief",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15460": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Master of Coin</color>",
+		"Title": "Master of Coin",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15461": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Deer God</color>",
+		"Title": "Deer God",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15462": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Full Coffee Alchemist</color>",
+		"Title": "Full Coffee Alchemist",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15463": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Elder Lich</color>",
+		"Title": "Elder Lich",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15464": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The First</color>",
+		"Title": "The First",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15465": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Okami</color>",
+		"Title": "Okami",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15466": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Roaming Serbule Knight</color>",
+		"Title": "Roaming Serbule Knight",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15467": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Guiding Light</color>",
+		"Title": "Guiding Light",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15468": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Anima Lunaris</color>",
+		"Title": "Anima Lunaris",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15469": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Worldbreaker</color>",
+		"Title": "Worldbreaker",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15470": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Olofin Adimula</color>",
+		"Title": "Olofin Adimula",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15471": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Gwynbleidd</color>",
+		"Title": "Gwynbleidd",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15472": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>GODKING</color>",
+		"Title": "GODKING",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15473": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Holy Warrior</color>",
+		"Title": "Holy Warrior",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15474": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Keeper of the Black Dog</color>",
+		"Title": "Keeper of the Black Dog",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15475": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>If sleep is for the weak then I am weak</color>",
+		"Title": "If sleep is for the weak then I am weak",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15476": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Child of Winter</color>",
+		"Title": "Child of Winter",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15477": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Crosser of Roads</color>",
+		"Title": "Crosser of Roads",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15478": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dastardly Dazzling Devil</color>",
+		"Title": "Dastardly Dazzling Devil",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15479": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Poor</color>",
+		"Title": "Poor",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15480": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Legend Killer</color>",
+		"Title": "The Legend Killer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15481": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>War Bringer</color>",
+		"Title": "War Bringer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15482": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Faerly Fabulous</color>",
+		"Title": "Faerly Fabulous",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15483": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Good Witch</color>",
+		"Title": "The Good Witch",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15484": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Cautionary Tale in Progress</color>",
+		"Title": "Cautionary Tale in Progress",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15485": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Slayer of Old Snouty</color>",
+		"Title": "Slayer of Old Snouty",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15487": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Ooh, shiny!</color>",
+		"Title": "Ooh, shiny!",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15488": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Mushroom Jill</color>",
+		"Title": "Mushroom Jill",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15489": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Circumspectus</color>",
+		"Title": "Circumspectus",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15490": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Druid of Zoar</color>",
+		"Title": "Druid of Zoar",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15491": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Disguised Dolphin</color>",
+		"Title": "Disguised Dolphin",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15492": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Loot Monger</color>",
+		"Title": "Loot Monger",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15493": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Turducken</color>",
+		"Title": "Turducken",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15494": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Bright Lord</color>",
+		"Title": "Bright Lord",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15495": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Gravity Sage</color>",
+		"Title": "Gravity Sage",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15496": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lone Wolf</color>",
+		"Title": "Lone Wolf",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15497": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Slaughterer Extraordinaire</color>",
+		"Title": "Slaughterer Extraordinaire",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15498": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Fox Rox</color>",
+		"Title": "Fox Rox",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15499": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lord of The Deep Below</color>",
+		"Title": "Lord of The Deep Below",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15500": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Servant of Inari</color>",
+		"Title": "Servant of Inari",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15501": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Prince with a Thousand Enemies</color>",
+		"Title": "Prince with a Thousand Enemies",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15502": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>I Didn't Choose This Title</color>",
+		"Title": "I Didn't Choose This Title",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15503": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Knight Banneret</color>",
+		"Title": "Knight Banneret",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15504": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Gold Star Family Member</color>",
+		"Title": "Gold Star Family Member",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15505": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>No Regerts</color>",
+		"Title": "No Regerts",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15506": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Cerebral Conjurer</color>",
+		"Title": "Cerebral Conjurer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15507": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>of the Redwings</color>",
+		"Title": "of the Redwings",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15508": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>BIG HITS! BIG CRITS!</color>",
+		"Title": "BIG HITS! BIG CRITS!",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15509": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Agent of Entropy</color>",
+		"Title": "Agent of Entropy",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15510": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Black Market Wish Dealer</color>",
+		"Title": "Black Market Wish Dealer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15511": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Intangible</color>",
+		"Title": "Intangible",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15512": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Upcoming Royalty of Gorgon</color>",
+		"Title": "Upcoming Royalty of Gorgon",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15513": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>I've got a jar of dirt!</color>",
+		"Title": "I've got a jar of dirt!",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15514": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lemon-Looting Deer Dismisser</color>",
+		"Title": "Lemon-Looting Deer Dismisser",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15515": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Spider Dominatrix</color>",
+		"Title": "Spider Dominatrix",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15516": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Necromancy Forever</color>",
+		"Title": "Necromancy Forever",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15517": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Eruvant</color>",
+		"Title": "Eruvant",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15518": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Death Knight</color>",
+		"Title": "The Death Knight",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15519": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Service Bottom</color>",
+		"Title": "Service Bottom",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15520": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Corvid</color>",
+		"Title": "Corvid",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15521": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Soul of Alharth</color>",
+		"Title": "Soul of Alharth",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15522": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Enigmatic</color>",
+		"Title": "Enigmatic",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15523": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Drunken Menace</color>",
+		"Title": "Drunken Menace",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15524": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>virgin</color>",
+		"Title": "virgin",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15525": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Fluffy Fluffer</color>",
+		"Title": "Fluffy Fluffer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15526": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Slayer of Monsters</color>",
+		"Title": "Slayer of Monsters",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15527": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Deer of Purity</color>",
+		"Title": "Deer of Purity",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15528": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Einherjar</color>",
+		"Title": "Einherjar",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15529": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Fate Weaver</color>",
+		"Title": "Fate Weaver",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15530": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Keep on Keeping on</color>",
+		"Title": "Keep on Keeping on",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15531": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Live Long and Prosper</color>",
+		"Title": "Live Long and Prosper",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15532": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lesbian Vampire</color>",
+		"Title": "Lesbian Vampire",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15533": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Totally not a Furry</color>",
+		"Title": "Totally not a Furry",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15534": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Saved By Grace</color>",
+		"Title": "Saved By Grace",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15535": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Jollyberry</color>",
+		"Title": "Jollyberry",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15536": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>It's Me</color>",
+		"Title": "It's Me",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15537": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Prolific Yapper</color>",
+		"Title": "Prolific Yapper",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15538": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>I Will Eat Your Face</color>",
+		"Title": "I Will Eat Your Face",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15539": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dragonsong</color>",
+		"Title": "Dragonsong",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15540": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Child of Chaos</color>",
+		"Title": "Child of Chaos",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15541": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Echo of Hope</color>",
+		"Title": "Echo of Hope",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15542": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Broken</color>",
+		"Title": "The Broken",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15543": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Knight of the Elder</color>",
+		"Title": "Knight of the Elder",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15544": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Quick Silver</color>",
+		"Title": "Quick Silver",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15545": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lover of Faeries</color>",
+		"Title": "Lover of Faeries",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15546": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Queer Creature</color>",
+		"Title": "Queer Creature",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15547": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Eltibule Nightlife</color>",
+		"Title": "Eltibule Nightlife",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15548": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Non-Zero</color>",
+		"Title": "The Non-Zero",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15549": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Alharth Traveler</color>",
+		"Title": "Alharth Traveler",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15550": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Strategos</color>",
+		"Title": "Strategos",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15551": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Beacon of Light</color>",
+		"Title": "Beacon of Light",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15552": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Elite Cascade</color>",
+		"Title": "Elite Cascade",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15553": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Cool Kids Club</color>",
+		"Title": "Cool Kids Club",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15554": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Archmagus</color>",
+		"Title": "Archmagus",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15555": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Ability to do anything, only when I want</color>",
+		"Title": "Ability to do anything, only when I want",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15556": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Hippies Emporium</color>",
+		"Title": "Hippies Emporium",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15557": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Shadow Knight</color>",
+		"Title": "Shadow Knight",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15558": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Tombstone Generator</color>",
+		"Title": "Tombstone Generator",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15559": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Saa Regaanal Fluff n' Stuff</color>",
+		"Title": "Saa Regaanal Fluff n' Stuff",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15560": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>WISE Spy x Spy</color>",
+		"Title": "WISE Spy x Spy",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15561": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Monk of White Lotus Monastery</color>",
+		"Title": "Monk of White Lotus Monastery",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15562": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Beastbinder of the Veil</color>",
+		"Title": "Beastbinder of the Veil",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15563": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Smelly Cat</color>",
+		"Title": "Smelly Cat",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15564": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Floofies army</color>",
+		"Title": "Floofies army",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15565": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Court Jester</color>",
+		"Title": "The Court Jester",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15566": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dai's KB Patrol</color>",
+		"Title": "Dai's KB Patrol",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15567": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>the Uninspiring</color>",
+		"Title": "the Uninspiring",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15568": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>I Have No Idea Where I'm At</color>",
+		"Title": "I Have No Idea Where I'm At",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15569": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>His Royal Gayness</color>",
+		"Title": "His Royal Gayness",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15570": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Having an Identity Crisis</color>",
+		"Title": "Having an Identity Crisis",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15571": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Idol</color>",
+		"Title": "Idol",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15572": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Insatiable</color>",
+		"Title": "The Insatiable",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15573": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Moon Called</color>",
+		"Title": "Moon Called",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15574": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lord on the Hill</color>",
+		"Title": "Lord on the Hill",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15575": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Queen</color>",
+		"Title": "Queen",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15576": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Keeper of Secrets</color>",
+		"Title": "Keeper of Secrets",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15577": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Keeper of the Tides</color>",
+		"Title": "Keeper of the Tides",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15578": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Milkmaid</color>",
+		"Title": "Milkmaid",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15579": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Quitter Extraordinaire</color>",
+		"Title": "Quitter Extraordinaire",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15580": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Immortal Forest King</color>",
+		"Title": "Immortal Forest King",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15581": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Chosen</color>",
+		"Title": "Chosen",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15582": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Arisetsu's Chosen</color>",
+		"Title": "Arisetsu's Chosen",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15583": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Princess of Wild Aggro</color>",
+		"Title": "Princess of Wild Aggro",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15584": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>cute</color>",
+		"Title": "cute",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15585": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Gravelord</color>",
+		"Title": "Gravelord",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15586": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Deo Gloria et Aurum</color>",
+		"Title": "Deo Gloria et Aurum",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15587": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Blackthorne</color>",
+		"Title": "Blackthorne",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15588": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Divine Slayer</color>",
+		"Title": "Divine Slayer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15589": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Harbinger of Chaos</color>",
+		"Title": "Harbinger of Chaos",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15590": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Laughing Scion of Chaos</color>",
+		"Title": "Laughing Scion of Chaos",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15591": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Spidhire</color>",
+		"Title": "Spidhire",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15592": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Brothers Vale</color>",
+		"Title": "The Brothers Vale",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15593": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>He Who Fights with Monsters</color>",
+		"Title": "He Who Fights with Monsters",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15594": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Swine Before Pearls</color>",
+		"Title": "Swine Before Pearls",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15595": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Void</color>",
+		"Title": "Void",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15596": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>The Unfortunate</color>",
+		"Title": "The Unfortunate",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15597": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Wiggle Pig</color>",
+		"Title": "Wiggle Pig",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15598": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Local Fauna Initiave Dissenter</color>",
+		"Title": "Local Fauna Initiave Dissenter",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15599": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Booper of Snoots</color>",
+		"Title": "Booper of Snoots",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15600": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lazy Ninja</color>",
+		"Title": "Lazy Ninja",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15601": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dancing in the Mist, Haunting the Fog</color>",
+		"Title": "Dancing in the Mist, Haunting the Fog",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15602": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Ice Queen</color>",
+		"Title": "Ice Queen",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15603": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Lord of Salt</color>",
+		"Title": "Lord of Salt",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15604": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Ain't No Party Like A PG PARTY!</color>",
+		"Title": "Ain't No Party Like A PG PARTY!",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15605": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Quarter Master</color>",
+		"Title": "Quarter Master",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15606": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Alive/Dead/Bloody Furious</color>",
+		"Title": "Alive/Dead/Bloody Furious",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15607": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Main de Gloire</color>",
+		"Title": "Main de Gloire",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15608": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Catlady</color>",
+		"Title": "Catlady",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15609": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Forbidden Magician</color>",
+		"Title": "Forbidden Magician",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15610": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Chaos Bunny</color>",
+		"Title": "Chaos Bunny",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15611": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Gien it laldy!</color>",
+		"Title": "Gien it laldy!",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15612": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Certified Unsafe</color>",
+		"Title": "Certified Unsafe",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15613": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Definitely Not Sober</color>",
+		"Title": "Definitely Not Sober",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15614": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Intoxicating</color>",
+		"Title": "Intoxicating",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15615": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Scattered Frequency</color>",
+		"Title": "Scattered Frequency",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15616": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Bad with Money</color>",
+		"Title": "Bad with Money",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15617": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>All must gaze upon my Glory!</color>",
+		"Title": "All must gaze upon my Glory!",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15618": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Statehelm Ranger Patrol</color>",
+		"Title": "Statehelm Ranger Patrol",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15619": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Stinky</color>",
+		"Title": "Stinky",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15620": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Vanguard of the Council Lands</color>",
+		"Title": "Vanguard of the Council Lands",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15621": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Apoplectic</color>",
+		"Title": "Apoplectic",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15622": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Doctor Deer</color>",
+		"Title": "Doctor Deer",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15623": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Animal Flow</color>",
+		"Title": "Animal Flow",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15624": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Dalvos's Little Helper</color>",
+		"Title": "Dalvos's Little Helper",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15625": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Order of the Paw</color>",
+		"Title": "Order of the Paw",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15626": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Enigmatic Inconvenience</color>",
+		"Title": "Enigmatic Inconvenience",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15627": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Teloch's Minion</color>",
+		"Title": "Teloch's Minion",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15628": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>POPULAR</color>",
+		"Title": "POPULAR",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15629": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Average Height, Medium RAGE</color>",
+		"Title": "Average Height, Medium RAGE",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15630": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>His Royal Hollyness</color>",
+		"Title": "His Royal Hollyness",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15631": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>BrightKnight</color>",
+		"Title": "BrightKnight",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15632": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Prophet of Talerra</color>",
+		"Title": "Prophet of Talerra",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15633": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>It's dangerous to go alone, take me!</color>",
+		"Title": "It's dangerous to go alone, take me!",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15634": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Eternally Asleep</color>",
+		"Title": "Eternally Asleep",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15635": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Unforgiven</color>",
+		"Title": "Unforgiven",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15636": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Vampiric Overlord of Bistrolandia</color>",
+		"Title": "Vampiric Overlord of Bistrolandia",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15637": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Found Shiny, Forgot Plan</color>",
+		"Title": "Found Shiny, Forgot Plan",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15638": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Tea, Earl Grey, Hot</color>",
+		"Title": "Tea, Earl Grey, Hot",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_15639": {
 		"Keywords": [
 			"PlayerBestowedTitle"
 		],
-		"Title": "<color=yellow>Deep Fried</color>",
+		"Title": "Deep Fried",
+		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
+	},
+	"Title_15640": {
+		"Keywords": [
+			"PlayerBestowedTitle"
+		],
+		"Title": "Old Man",
 		"Tooltip": "Bestowed directly by a Horse Lord (a player who purchased a special package from the Gorgon Shop), or via a title-scroll created by the Horse Lord."
 	},
 	"Title_3001": {
-		"Title": "<color=white>Pre-Alpha 0 Survivor</color>",
+		"Title": "Pre-Alpha 0 Survivor",
 		"Tooltip": "Earned by having an account that was made before the beginning of 2014."
 	},
 	"Title_3002": {
-		"Title": "<color=white>Pre-Alpha Survivor</color>",
+		"Title": "Pre-Alpha Survivor",
 		"Tooltip": "Earned by having an account that was made before the beginning of 2016."
 	},
 	"Title_3003": {
-		"Title": "<color=white>Alpha Tester</color>",
+		"Title": "Alpha Tester",
 		"Tooltip": "Earned by having an account that was made before the game was available on Steam early access."
 	},
 	"Title_3004": {
-		"Title": "<color=cyan>VIP</color>",
+		"Title": "VIP",
 		"Tooltip": "Granted while you have a VIP membership. It will be lost if you stop being a VIP!"
 	},
 	"Title_3005": {
-		"Title": "<color=white>Beta Tester</color>",
+		"Title": "Beta Tester",
 		"Tooltip": "Earned by having an account that was made before the game was launched on Steam."
 	},
 	"Title_3021": {
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=white>Proto-Wolf</color>",
+		"Title": "Proto-Wolf",
 		"Tooltip": "Earned by being a werewolf during alpha or early beta development."
 	},
 	"Title_3022": {
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=white>Proto-Druid</color>",
+		"Title": "Proto-Druid",
 		"Tooltip": "Earned by being a druid during alpha or early beta development."
+	},
+	"Title_3023": {
+		"Title": "Adherent of Strekios",
+		"Tooltip": "Granted to characters that migrated from the original Strekios server before it was merged into the Dreva server."
+	},
+	"Title_3024": {
+		"Title": "Adherent of Laeth",
+		"Tooltip": "Granted to characters that migrated from the original Laeth server before it was merged into the Dreva server."
+	},
+	"Title_3025": {
+		"Title": "Adherent of Miraverre",
+		"Tooltip": "Granted to characters that migrated from the original Miraverre server before it was merged into the Dreva server."
 	},
 	"Title_3201": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Pacifist</color>",
+		"Title": "Pacifist",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3202": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Cannibal</color>",
+		"Title": "Cannibal",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3203": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Vegetarian</color>",
+		"Title": "Vegetarian",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3204": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Vegan</color>",
+		"Title": "Vegan",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3205": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Hunger Artist</color>",
+		"Title": "Hunger Artist",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3206": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Teleportation Denier</color>",
+		"Title": "Teleportation Denier",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3207": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Hardcore</color>",
+		"Title": "Hardcore",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3208": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Lycanthrope</color>",
+		"Title": "Lycanthrope",
 		"Tooltip": "Earned by becoming a lycanthrope."
 	},
 	"Title_3209": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Druid</color>",
+		"Title": "Druid",
 		"Tooltip": "Earned by becoming a druid."
 	},
 	"Title_3210": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Undead</color>",
+		"Title": "Undead",
 		"Tooltip": "Earned by becoming undead."
 	},
 	"Title_3211": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Nudist</color>",
+		"Title": "Nudist",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3212": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Jewelry Refuser</color>",
+		"Title": "Jewelry Refuser",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3213": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Hatless</color>",
+		"Title": "Hatless",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3214": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Shirtless</color>",
+		"Title": "Shirtless",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3215": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Pantsless</color>",
+		"Title": "Pantsless",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3216": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Shoeless</color>",
+		"Title": "Shoeless",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3217": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Beltless</color>",
+		"Title": "Beltless",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3218": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Career Bovine</color>",
+		"Title": "Career Bovine",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3219": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Permanent Ham</color>",
+		"Title": "Permanent Ham",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3220": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Lifelong Stag</color>",
+		"Title": "Lifelong Stag",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3221": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Lifelong Doe</color>",
+		"Title": "Lifelong Doe",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3222": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Adherent of Akhisa</color>",
+		"Title": "Adherent of Akhisa",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3223": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Ever-Bat</color>",
+		"Title": "Ever-Bat",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3224": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Eternal Wolf</color>",
+		"Title": "Eternal Wolf",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3225": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Killer of Foes</color>",
+		"Title": "Killer of Foes",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3226": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Slaughterer of Many Foes</color>",
+		"Title": "Slaughterer of Many Foes",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3227": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Slaughterer of Countless Foes</color>",
+		"Title": "Slaughterer of Countless Foes",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3228": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Slaughterer of Goblins</color>",
+		"Title": "Slaughterer of Goblins",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3229": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Slaughterer of Orcs</color>",
+		"Title": "Slaughterer of Orcs",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3230": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Slaughterer of Spiders</color>",
+		"Title": "Slaughterer of Spiders",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3231": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Slaughterer of Countless Animals</color>",
+		"Title": "Slaughterer of Countless Animals",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3232": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Angler</color>",
+		"Title": "Angler",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3233": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Expert Angler</color>",
+		"Title": "Expert Angler",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3234": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Master Angler</color>",
+		"Title": "Master Angler",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3235": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Minor Celebrity Among Water Spirits</color>",
+		"Title": "Minor Celebrity Among Water Spirits",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3236": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Eternal Bunny</color>",
+		"Title": "Eternal Bunny",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3237": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Eternal Fox</color>",
+		"Title": "Eternal Fox",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3238": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Eternal Butterfly</color>",
+		"Title": "Eternal Butterfly",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3239": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Master Rancher</color>",
+		"Title": "Master Rancher",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3240": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Master Cartographer</color>",
+		"Title": "Master Cartographer",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
 	"Title_3241": {
 		"Keywords": [
 			"BehaviorBadge"
 		],
-		"Title": "<color=white>Wanderer of the Forgotten Paths</color>",
+		"Title": "Wanderer of the Forgotten Paths",
 		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
 	},
+	"Title_3242": {
+		"Keywords": [
+			"BehaviorBadge"
+		],
+		"Title": "Deathcore",
+		"Tooltip": "Earned when you achieve this behavior badge. It will be lost if you lose the behavior badge!"
+	},
+	"Title_3243": {
+		"Keywords": [
+			"BehaviorBadge"
+		],
+		"Title": "Hardcore Master",
+		"Tooltip": "Earned when you reach level 100 in the Hardcore skill. It will be lost if you stop being Hardcore."
+	},
+	"Title_3244": {
+		"Keywords": [
+			"BehaviorBadge"
+		],
+		"Title": "Deathless Deathcore Master",
+		"Tooltip": "Earned when you reach level 100 in the Hardcore skill while being Deathcore and having <i>never died ever</i> on this character. It will be lost if you stop being Deathcore or die."
+	},
+	"Title_3245": {
+		"Keywords": [
+			"BehaviorBadge"
+		],
+		"Title": "Deathcore Master",
+		"Tooltip": "Earned when you reach level 100 in the Hardcore skill while being Deathcore. It will be lost if you stop being Deathcore."
+	},
 	"Title_5001": {
-		"Title": "<color=#00cc00>Title Text Goes Here</color>",
+		"Title": "Title Text Goes Here",
 		"Tooltip": "Earned during alpha-testing events."
 	},
 	"Title_5002": {
-		"Title": "<color=#00cc00>Ambassador of Ri-Shin</color>",
+		"Title": "Ambassador of Ri-Shin",
 		"Tooltip": "Found as a reward during the winter holiday festival."
 	},
 	"Title_5003": {
-		"Title": "<color=#00cc00>Dark Priest of Volmue</color>",
+		"Title": "Dark Priest of Volmue",
 		"Tooltip": "Found as a reward during the winter holiday festival."
 	},
 	"Title_5004": {
-		"Title": "<color=#00cc00>Terrible Gamer</color>",
+		"Title": "Terrible Gamer",
 		"Tooltip": "Purchased with game tokens from the Red Wing Casino"
 	},
 	"Title_5005": {
-		"Title": "<color=#00cc00>Mediocre Gamer</color>",
+		"Title": "Mediocre Gamer",
 		"Tooltip": "Purchased with game tokens from the Red Wing Casino"
 	},
 	"Title_5006": {
-		"Title": "<color=#00cc00>Adequate Gamer</color>",
+		"Title": "Adequate Gamer",
 		"Tooltip": "Purchased with game tokens from the Red Wing Casino"
 	},
 	"Title_5007": {
-		"Title": "<color=#00cc00>Impressive Gamer</color>",
+		"Title": "Impressive Gamer",
 		"Tooltip": "Purchased with game tokens from the Red Wing Casino"
 	},
 	"Title_5008": {
-		"Title": "<color=#00cc00>Master Gamer</color>",
+		"Title": "Master Gamer",
 		"Tooltip": "Purchased with game tokens from the Red Wing Casino"
 	},
 	"Title_5009": {
-		"Title": "<color=#00cc00>Cultist of Zhia Lian</color>",
+		"Title": "Cultist of Zhia Lian",
 		"Tooltip": "Earned during the Zhia Lian event."
 	},
 	"Title_5010": {
-		"Title": "<color=#00cc00>Senior Cultist of Zhia Lian</color>",
+		"Title": "Senior Cultist of Zhia Lian",
 		"Tooltip": "Earned during the Zhia Lian event."
 	},
 	"Title_5011": {
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=#00cc00>Party Cultist 2018</color>",
+		"Title": "Party Cultist 2018",
 		"Tooltip": "Earned during the Zhia Lian event in 2018."
 	},
 	"Title_5012": {
-		"Title": "<color=#00cc00>Incredible Goblin Kiss-Ass</color>",
+		"Title": "Incredible Goblin Kiss-Ass",
 		"Tooltip": "Earned by completing a quest."
 	},
 	"Title_5013": {
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=#00cc00>Party Cultist 2019</color>",
+		"Title": "Party Cultist 2019",
 		"Tooltip": "Earned during the Zhia Lian event in 2019."
 	},
 	"Title_5014": {
-		"Title": "<color=#00cc00>Elf Helper</color>",
+		"Title": "Elf Helper",
 		"Tooltip": "Earned during the Zhia Lian event."
 	},
 	"Title_5015": {
-		"Title": "<color=#00cc00>Heart Beater</color>",
+		"Title": "Heart Beater",
 		"Tooltip": "Earned during the Zhia Lian event."
 	},
 	"Title_5016": {
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=#00cc00>Party Cultist 2020</color>",
+		"Title": "Party Cultist 2020",
 		"Tooltip": "Earned during the Zhia Lian event in 2020."
 	},
 	"Title_5017": {
-		"Title": "<color=#00cc00>Riiiiiiiiiii</color>",
+		"Title": "Riiiiiiiiiii",
 		"Tooltip": "Earned during the Zhia Lian event."
 	},
 	"Title_5018": {
-		"Title": "<color=#00cc00>Warsmith</color>",
+		"Title": "Warsmith",
 		"Tooltip": "Earned by completing a quest."
 	},
 	"Title_5019": {
-		"Title": "<color=#00cc00>Frog Saver</color>",
+		"Title": "Frog Saver",
 		"Tooltip": "Earned by performing deeds."
 	},
 	"Title_5020": {
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=#00cc00>Party Cultist 2021</color>",
+		"Title": "Party Cultist 2021",
 		"Tooltip": "Earned during the Zhia Lian event in 2021."
 	},
 	"Title_5021": {
-		"Title": "<color=#00cc00>Povus Armorsmith</color>",
+		"Title": "Povus Armorsmith",
 		"Tooltip": "Earned by performing deeds."
 	},
 	"Title_5022": {
-		"Title": "<color=#00cc00>Future Duke of Eltibule</color>",
+		"Title": "Future Duke of Eltibule",
 		"Tooltip": "Earned by completing a quest."
 	},
 	"Title_5023": {
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=#00cc00>Party Cultist 2022</color>",
+		"Title": "Party Cultist 2022",
 		"Tooltip": "Earned during the Zhia Lian event in 2022."
 	},
 	"Title_5024": {
-		"Title": "<color=#00cc00>Not Afraid of Lungs</color>",
+		"Title": "Not Afraid of Lungs",
 		"Tooltip": "Earned during the Zhia Lian event."
 	},
 	"Title_5025": {
-		"Title": "<color=#00cc00>Battle Yak</color>",
+		"Title": "Battle Yak",
 		"Tooltip": "Title #1 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5026": {
-		"Title": "<color=#00cc00>Udderly Infallible</color>",
+		"Title": "Udderly Infallible",
 		"Tooltip": "Title #2 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5027": {
-		"Title": "<color=#00cc00>Earthy Flavor With Woody Notes</color>",
+		"Title": "Earthy Flavor With Woody Notes",
 		"Tooltip": "Title #3 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5028": {
-		"Title": "<color=#00cc00>Longs For The Sea</color>",
+		"Title": "Longs For The Sea",
 		"Tooltip": "Title #4 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5029": {
-		"Title": "<color=#00cc00>Very Old and Very Strong</color>",
+		"Title": "Very Old and Very Strong",
 		"Tooltip": "Title #5 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5030": {
-		"Title": "<color=#00cc00>Make It Bleed!</color>",
+		"Title": "Make It Bleed!",
 		"Tooltip": "Title #6 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5031": {
-		"Title": "<color=#00cc00>Extremely Bullheaded</color>",
+		"Title": "Extremely Bullheaded",
 		"Tooltip": "Title #7 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5032": {
-		"Title": "<color=#00cc00>Carries Their Home On Their Back</color>",
+		"Title": "Carries Their Home On Their Back",
 		"Tooltip": "Title #8 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5033": {
-		"Title": "<color=#00cc00>Surprise Bovinity</color>",
+		"Title": "Surprise Bovinity",
 		"Tooltip": "Title #9 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5034": {
-		"Title": "<color=#00cc00>Snakey</color>",
+		"Title": "Snakey",
 		"Tooltip": "Title #10 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5035": {
-		"Title": "<color=#00cc00>Extremely Venomous</color>",
+		"Title": "Extremely Venomous",
 		"Tooltip": "Title #11 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5036": {
-		"Title": "<color=#00cc00>Wet and Slimy</color>",
+		"Title": "Wet and Slimy",
 		"Tooltip": "Title #12 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5037": {
-		"Title": "<color=#00cc00>Not The Smartest In The Room</color>",
+		"Title": "Not The Smartest In The Room",
 		"Tooltip": "Title #13 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5038": {
-		"Title": "<color=#00cc00>Intransigent</color>",
+		"Title": "Intransigent",
 		"Tooltip": "Title #14 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5039": {
-		"Title": "<color=#00cc00>Smells Like The Outdoors</color>",
+		"Title": "Smells Like The Outdoors",
 		"Tooltip": "Title #15 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5040": {
-		"Title": "<color=#00cc00>Make It So</color>",
+		"Title": "Make It So",
 		"Tooltip": "Title #16 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5041": {
-		"Title": "<color=#00cc00>Set Clubs To Stun!</color>",
+		"Title": "Set Clubs To Stun!",
 		"Tooltip": "Title #17 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5042": {
-		"Title": "<color=#00cc00>Fascinating, Captain</color>",
+		"Title": "Fascinating, Captain",
 		"Tooltip": "Title #18 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5043": {
-		"Title": "<color=#00cc00>Everything Will Be All Right</color>",
+		"Title": "Everything Will Be All Right",
 		"Tooltip": "Title #19 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5044": {
-		"Title": "<color=#00cc00>Won't Underestimate You Next Time</color>",
+		"Title": "Won't Underestimate You Next Time",
 		"Tooltip": "Title #20 of 20 from Boss Gauntlet 1."
 	},
 	"Title_5045": {
-		"Title": "<color=#00cc00>Am OP, Please Nerf!</color>",
+		"Title": "Am OP, Please Nerf!",
 		"Tooltip": "Earned by completing Boss Gauntlet 1."
 	},
 	"Title_5046": {
-		"Title": "<color=#00cc00>Friend of Darkness</color>",
+		"Title": "Friend of Darkness",
 		"Tooltip": "Title #1 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5047": {
-		"Title": "<color=#00cc00>Valiant Except When On Fire</color>",
+		"Title": "Valiant Except When On Fire",
 		"Tooltip": "Title #2 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5048": {
-		"Title": "<color=#00cc00>Insane Ghost</color>",
+		"Title": "Insane Ghost",
 		"Tooltip": "Title #3 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5049": {
-		"Title": "<color=#00cc00>Ready To Be Sacrificed To Enoyos</color>",
+		"Title": "Ready To Be Sacrificed To Enoyos",
 		"Tooltip": "Title #22 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5050": {
-		"Title": "<color=#00cc00>Lovable and Squeezable</color>",
+		"Title": "Lovable and Squeezable",
 		"Tooltip": "Title #21 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5051": {
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=#00cc00>Party Cultist 2023</color>",
+		"Title": "Party Cultist 2023",
 		"Tooltip": "Earned during the Zhia Lian event in 2023."
 	},
 	"Title_5052": {
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=#00cc00>Bunny Love 2024</color>",
+		"Title": "Bunny Love 2024",
 		"Tooltip": "Earned during the Errana Bunny event in 2024."
 	},
 	"Title_5053": {
-		"Title": "<color=#00cc00>What Am I Doing With My Life?</color>",
+		"Title": "What Am I Doing With My Life?",
 		"Tooltip": "Earned in a pocket dimension."
 	},
 	"Title_5054": {
-		"Title": "<color=#00cc00>Wall Hopper</color>",
+		"Title": "Wall Hopper",
 		"Tooltip": "Earned in a pocket dimension."
 	},
 	"Title_5055": {
-		"Title": "<color=#00cc00>Corpse Kisser</color>",
+		"Title": "Corpse Kisser",
 		"Tooltip": "Title #4 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5056": {
-		"Title": "<color=#00cc00>Squeaky King</color>",
+		"Title": "Squeaky King",
 		"Tooltip": "Title #5 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5057": {
-		"Title": "<color=#00cc00>Just So Tired</color>",
+		"Title": "Just So Tired",
 		"Tooltip": "Title #6 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5058": {
-		"Title": "<color=#00cc00>Haven't The Foggiest</color>",
+		"Title": "Haven't The Foggiest",
 		"Tooltip": "Title #7 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5059": {
-		"Title": "<color=#00cc00>The Pain Is In Your Head</color>",
+		"Title": "The Pain Is In Your Head",
 		"Tooltip": "Title #8 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5060": {
-		"Title": "<color=#00cc00>I'll Only Slow You Down</color>",
+		"Title": "I'll Only Slow You Down",
 		"Tooltip": "Title #9 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5061": {
-		"Title": "<color=#00cc00>Big-Headed</color>",
+		"Title": "Big-Headed",
 		"Tooltip": "Title #10 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5062": {
-		"Title": "<color=#00cc00>TIME FOR THUNDER!!!</color>",
+		"Title": "TIME FOR THUNDER!!!",
 		"Tooltip": "Title #11 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5063": {
-		"Title": "<color=#00cc00>My Hands Are Swelling Up</color>",
+		"Title": "My Hands Are Swelling Up",
 		"Tooltip": "Title #12 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5064": {
-		"Title": "<color=#00cc00>Who Should I Kill Next?</color>",
+		"Title": "Who Should I Kill Next?",
 		"Tooltip": "Title #13 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5065": {
-		"Title": "<color=#00cc00>Let's Play A Game</color>",
+		"Title": "Let's Play A Game",
 		"Tooltip": "Title #14 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5066": {
-		"Title": "<color=#00cc00>nobody</color>",
+		"Title": "nobody",
 		"Tooltip": "Title #15 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5067": {
-		"Title": "<color=#00cc00>Testing My Super-Suit</color>",
+		"Title": "Testing My Super-Suit",
 		"Tooltip": "Title #16 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5068": {
-		"Title": "<color=#00cc00>Stop Killing Me, It's Very Irritating</color>",
+		"Title": "Stop Killing Me, It's Very Irritating",
 		"Tooltip": "Title #17 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5069": {
-		"Title": "<color=#00cc00>Puckish</color>",
+		"Title": "Puckish",
 		"Tooltip": "Title #18 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5070": {
-		"Title": "<color=#00cc00>Gnarled and Horny</color>",
+		"Title": "Gnarled and Horny",
 		"Tooltip": "Title #19 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5071": {
-		"Title": "<color=#00cc00>Heavy Breather</color>",
+		"Title": "Heavy Breather",
 		"Tooltip": "Title #20 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5072": {
-		"Title": "<color=#00cc00>Psst: Druids Are Evil!</color>",
+		"Title": "Psst: Druids Are Evil!",
 		"Tooltip": "Title #23 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5073": {
-		"Title": "<color=#00cc00>Terror From the Deep</color>",
+		"Title": "Terror From the Deep",
 		"Tooltip": "Title #24 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5074": {
-		"Title": "<color=#00cc00>I'll Hate You Better</color>",
+		"Title": "I'll Hate You Better",
 		"Tooltip": "Title #25 of 25 from Boss Gauntlet 2."
 	},
 	"Title_5075": {
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=#00cc00>Boss Gauntlet 2 Beta Tester</color>",
+		"Title": "Boss Gauntlet 2 Beta Tester",
 		"Tooltip": "Earned by completing Boss Gauntlet 2 very shortly after its release."
 	},
 	"Title_5076": {
-		"Title": "<color=#00cc00>Boss Monster</color>",
+		"Title": "Boss Monster",
 		"Tooltip": "Earned by completing Boss Gauntlet 2."
 	},
 	"Title_5077": {
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=#00cc00>Party Cultist 2024</color>",
+		"Title": "Party Cultist 2024",
 		"Tooltip": "Earned during the Zhia Lian event in 2024."
 	},
 	"Title_5078": {
-		"Title": "<color=#00cc00>Bunny Love 2025</color>",
+		"Keywords": [
+			"Lint_NotObtainable"
+		],
+		"Title": "Bunny Love 2025",
 		"Tooltip": "Earned during the Errana Bunny event in 2025."
 	},
 	"Title_5079": {
-		"Title": "<color=#00cc00>Scion of Paullus</color>",
+		"Title": "Scion of Paullus",
 		"Tooltip": "Earned by brewing beverages for Paullus, the God of Alcohol."
 	},
 	"Title_5080": {
-		"Title": "<color=#00cc00>Party Cultist 2025</color>",
+		"Keywords": [
+			"Lint_NotObtainable"
+		],
+		"Title": "Party Cultist 2025",
 		"Tooltip": "Earned during the Zhia Lian event in 2025."
+	},
+	"Title_5081": {
+		"Title": "Bunny Love 2026",
+		"Tooltip": "Earned during the Errana Bunny event in 2026."
+	},
+	"Title_5082": {
+		"Title": "Party Cultist 2026",
+		"Tooltip": "Earned during the Zhia Lian event in 2026."
+	},
+	"Title_5083": {
+		"Title": "Secret Witch",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5084": {
+		"Title": "Witchful Thinker",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5085": {
+		"Title": "Witchin' to Win",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5086": {
+		"Title": "Witch You Were Here",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5087": {
+		"Title": "Sand Witch",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5088": {
+		"Title": "Double Plus Secret Witch",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5089": {
+		"Title": "Vampires Aren't Real, You Have Been Lied To",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5090": {
+		"Title": "Slightly Humerus Necromancer Joke",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5091": {
+		"Title": "Bone To Be Wild",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5092": {
+		"Title": "Death Is My Plaything (But Don't Tell Death I Said That)",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5093": {
+		"Title": "I'm Bad to The Bone (Sorry)",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5094": {
+		"Title": "Signing Your Death Certificate!",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5095": {
+		"Title": "I Have Grave News (I'm a Necromancer)",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5096": {
+		"Title": "Sommelier of the Sanguine",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5097": {
+		"Title": "I Feel Fang-tastic",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5098": {
+		"Title": "The Sun! It Burns!",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5099": {
+		"Title": "Ever-Living Source of Evil",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
 	},
 	"Title_51": {
 		"AccountWide": true,
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=white>Brown-Noser</color>"
+		"Title": "Brown-Noser"
+	},
+	"Title_5100": {
+		"Title": "Fangs for the Memories!",
+		"Tooltip": "Earned by trick-or-treating during the Zhia Lian event."
+	},
+	"Title_5101": {
+		"Title": "A True Tribute",
+		"Tooltip": "Earned by completing the Ri-Shin Tribute quest series."
 	},
 	"Title_52": {
 		"AccountWide": true,
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=white>Great Bug Reporter</color>"
+		"Title": "Great Bug Reporter"
 	},
 	"Title_5201": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Raffle Racer</color>",
+		"Title": "Raffle Racer",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5202": {
+		"AccountWide": true,
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Lucky Ducky</color>",
+		"Title": "Lucky Ducky",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5203": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Jam Master</color>",
+		"Title": "Jam Master",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5204": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Tough Guy</color>",
+		"Title": "Tough Guy",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5205": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Tough Gal</color>",
+		"Title": "Tough Gal",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5206": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>The Seeker</color>",
+		"Title": "The Seeker",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5207": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Goatbuster</color>",
+		"Title": "Goatbuster",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5208": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Savior of the Goats</color>",
+		"Title": "Savior of the Goats",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5209": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Eggsellent Hunter</color>",
+		"Title": "Eggsellent Hunter",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5210": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Civil Servant</color>",
+		"Title": "Civil Servant",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5211": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>I Know Bun-Fu</color>",
+		"Title": "I Know Bun-Fu",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5212": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Turkey Wrangler</color>",
+		"Title": "Turkey Wrangler",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5213": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Patient Hero</color>",
+		"Title": "Patient Hero",
 		"Tooltip": "A gift from the 2019 winter holiday festival."
 	},
 	"Title_5214": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Grizzled Geezer</color>",
+		"Title": "Grizzled Geezer",
 		"Tooltip": "A gift from the 2019 winter holiday festival."
 	},
 	"Title_5215": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=yellow>Lemony</color> <color=#00cc00>Fresh</color>",
+		"Title": "Lemony Fresh",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5216": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Anti-Savior of the Goats</color>",
+		"Title": "Anti-Savior of the Goats",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5217": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Crafty</color>",
+		"Title": "Crafty",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5218": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Master Hoarder</color>",
+		"Title": "Master Hoarder",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5219": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>A Little Fruity</color>",
+		"Title": "A Little Fruity",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5220": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Pennoc's Penitent</color>",
+		"Title": "Pennoc's Penitent",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5221": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Steamed 2021</color>",
+		"Title": "Steamed 2021",
 		"Tooltip": "A gift to celebrate our 3rd anniversary on Steam."
 	},
 	"Title_5222": {
@@ -4226,226 +4387,238 @@
 			"EventTitle",
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=#00cc00>Like A Boss</color>",
+		"Title": "Like A Boss",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5223": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Turkey Killer</color>",
+		"Title": "Turkey Killer",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5224": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Tofurkey</color>",
+		"Title": "Tofurkey",
 		"Tooltip": "Earned via in-game events."
 	},
 	"Title_5225": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Steamed 2022</color>",
+		"Title": "Steamed 2022",
 		"Tooltip": "A gift to celebrate our 4th anniversary on Steam."
 	},
 	"Title_5226": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Challenge Accepted</color>",
+		"Title": "Challenge Accepted",
 		"Tooltip": "A gift for your participation in the 2022 VIP Challenge."
 	},
 	"Title_5227": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Steamed 2023</color>",
+		"Title": "Steamed 2023",
 		"Tooltip": "A gift to celebrate our 5th anniversary on Steam."
 	},
 	"Title_5228": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Summer's Fairest</color>",
+		"Title": "Summer's Fairest",
 		"Tooltip": "Included in the Summer 2023 Add-On backer package."
 	},
 	"Title_5229": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>I tried!</color>",
+		"Title": "I tried!",
 		"Tooltip": "2023 VIP Challenge participation reward."
 	},
 	"Title_5230": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Steamed 2024</color>",
+		"Title": "Steamed 2024",
 		"Tooltip": "A gift to celebrate our 6th anniversary on Steam."
 	},
 	"Title_5231": {
-		"Title": "<color=#00cc00>Somebody Loves Me!</color>",
+		"Title": "Somebody Loves Me!",
 		"Tooltip": "A gift for our VIPs during February 2024."
 	},
 	"Title_5232": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>No Spring Chicken</color>",
+		"Title": "No Spring Chicken",
 		"Tooltip": "A gift for our VIPs during May 2024."
 	},
 	"Title_5233": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Chasing Rainbows</color>",
+		"Title": "Chasing Rainbows",
 		"Tooltip": "A gift for our VIPs during June 2024."
 	},
 	"Title_5234": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Soaking Up the Sun</color>",
+		"Title": "Soaking Up the Sun",
 		"Tooltip": "A gift for our VIPs during August 2024."
 	},
 	"Title_5235": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Frog in a Well</color>",
+		"Title": "Frog in a Well",
 		"Tooltip": "A gift for our VIPs during July 2024."
 	},
 	"Title_5236": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Summer Lover</color>",
+		"Title": "Summer Lover",
 		"Tooltip": "Included in the Summer 2024 Add-On backer package."
 	},
 	"Title_5237": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Making Hay</color>",
+		"Title": "Making Hay",
 		"Tooltip": "A gift for our VIPs during September 2024."
 	},
 	"Title_5238": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Bad Apple</color>",
+		"Title": "Bad Apple",
 		"Tooltip": "A gift for our VIPs during October 2024."
 	},
 	"Title_5239": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Old Chestnut</color>",
+		"Title": "Old Chestnut",
 		"Tooltip": "A gift for our VIPs during November 2024."
 	},
 	"Title_5240": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Snug as a Bug</color>",
+		"Title": "Snug as a Bug",
 		"Tooltip": "A gift for our VIPs during December 2024."
 	},
 	"Title_5241": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>I Helped!</color>",
+		"Title": "I Helped!",
 		"Tooltip": "Writ Challenge Reward"
 	},
 	"Title_5242": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>Did My Part</color>",
+		"Title": "Did My Part",
 		"Tooltip": "Writ Challenge Reward"
 	},
 	"Title_5243": {
 		"Keywords": [
 			"EventTitle"
 		],
-		"Title": "<color=#00cc00>I REALLY HELPED!</color>",
+		"Title": "I REALLY HELPED!",
 		"Tooltip": "Writ Challenge Reward"
 	},
 	"Title_5244": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Spring Into Action</color>",
+		"Title": "Spring Into Action",
 		"Tooltip": "Included in the Spring 2025 Add-On backer package."
 	},
 	"Title_5245": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Steamed 2025</color>",
+		"Title": "Steamed 2025",
 		"Tooltip": "A gift to celebrate our 7th anniversary on Steam."
 	},
 	"Title_5246": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Rock Solid</color>",
+		"Title": "Rock Solid",
 		"Tooltip": "A gift for our VIPs during March 2025."
 	},
 	"Title_5247": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Easily Eggscited</color>",
+		"Title": "Easily Eggscited",
 		"Tooltip": "A gift for our VIPs during April 2025."
 	},
 	"Title_5248": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>May Contain Trouble</color>",
+		"Title": "May Contain Trouble",
 		"Tooltip": "A gift for our VIPs during May 2025."
 	},
 	"Title_5249": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>In the Weeds</color>",
+		"Title": "In the Weeds",
 		"Tooltip": "A gift for our VIPs during June 2025."
 	},
 	"Title_5250": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Big Pond Small Frog</color>",
+		"Title": "Big Pond Small Frog",
 		"Tooltip": "A gift for our VIPs during July 2025."
 	},
 	"Title_5251": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Sweating Buckets</color>",
+		"Title": "Sweating Buckets",
 		"Tooltip": "A gift for our VIPs during August 2025."
 	},
 	"Title_5252": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Where's My Pants?</color>",
+		"Title": "Where's My Pants?",
 		"Tooltip": "A gift for our VIPs during October 2025."
 	},
 	"Title_5253": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Hopping To Get Started</color>",
+		"Title": "Hopping To Get Started",
 		"Tooltip": "A gift for our VIPs during January 2026."
 	},
 	"Title_5254": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Statehelm or Bust!</color>",
+		"Title": "Statehelm or Bust!",
 		"Tooltip": "Included in the Spring 2026 Add-On backer package."
 	},
 	"Title_5255": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#F527D3>I Was There!</color>",
+		"Title": "I Was There!",
 		"Tooltip": "Launch Celebration Title"
 	},
 	"Title_5256": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=#00cc00>Steamed 2026</color>",
+		"Title": "Steamed 2026",
 		"Tooltip": "A gift to celebrate our 8th anniversary on Steam."
+	},
+	"Title_5257": {
+		"AccountWide": true,
+		"SoulWide": true,
+		"Title": "Too Eggsciting To Handle",
+		"Tooltip": "A gift for our VIPs during April 2026."
+	},
+	"Title_5258": {
+		"AccountWide": true,
+		"SoulWide": true,
+		"Title": "Feeling Booksy",
+		"Tooltip": "Included in the Fall 2026 Add-On backer package."
 	},
 	"Title_53": {
 		"Keywords": [
 			"Lint_NotObtainable"
 		],
-		"Title": "<color=white>Expert Complainer</color>"
+		"Title": "Expert Complainer"
 	},
 	"Title_54": {
 		"AccountWide": true,
 		"SoulWide": true,
-		"Title": "<color=white>Animated</color>",
+		"Title": "Animated",
 		"Tooltip": "Earned by experiencing our brand new animation system - and its brand new bugs - in March 2021."
 	},
 	"Title_55": {
@@ -4454,7 +4627,7 @@
 			"Lint_NotObtainable"
 		],
 		"SoulWide": true,
-		"Title": "<color=white>400th Time's the Charm</color>",
+		"Title": "400th Time's the Charm",
 		"Tooltip": "Obtained during the 400th published build of Project: Gorgon"
 	},
 	"Title_56": {
@@ -4463,7 +4636,43 @@
 			"Lint_NotObtainable"
 		],
 		"SoulWide": true,
-		"Title": "<color=white>Title Not Found</color>",
+		"Title": "Title Not Found",
 		"Tooltip": "Obtained by using the command /404 during the 400th published build of Project: Gorgon. (This one's just for the JSON-sniffers.)"
+	},
+	"Title_57": {
+		"AccountWide": true,
+		"SoulWide": true,
+		"Title": "Mysterious Not-So-Stranger",
+		"Tooltip": "Obtained by claiming 50 daily login rewards."
+	},
+	"Title_58": {
+		"AccountWide": true,
+		"SoulWide": true,
+		"Title": "Town Local",
+		"Tooltip": "Obtained by claiming 100 daily login rewards."
+	},
+	"Title_59": {
+		"AccountWide": true,
+		"SoulWide": true,
+		"Title": "Been Here Dozens of Times",
+		"Tooltip": "Obtained by claiming 24 daily login rewards."
+	},
+	"Title_60": {
+		"AccountWide": true,
+		"SoulWide": true,
+		"Title": "You've Definitely Seen Me Around",
+		"Tooltip": "Obtained by claiming 75 daily login rewards."
+	},
+	"Title_61": {
+		"AccountWide": true,
+		"SoulWide": true,
+		"Title": "I'm Here Rain or Shine",
+		"Tooltip": "Obtained by claiming 150 daily login rewards."
+	},
+	"Title_62": {
+		"AccountWide": true,
+		"SoulWide": true,
+		"Title": "Nothing If Not Persistent",
+		"Tooltip": "Obtained by claiming 200 daily login rewards."
 	}
 }

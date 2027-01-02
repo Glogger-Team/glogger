@@ -831,7 +831,7 @@
 		"IconIds": [
 			3070
 		],
-		"Label": "System Critical-Hit Bonus Damage %"
+		"Label": "System Shock Critical-Hit Bonus Damage %"
 	},
 	"ABILITY_CRIT_CHANCE_DELTA_AIMEDSHOT": {
 		"DefaultValue": 0,
@@ -998,6 +998,14 @@
 		],
 		"Label": "Disrupting Bash Rage Boost"
 	},
+	"ABILITY_RAGE_DELTA_DISTRACTINGGLOSS": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Distracting Gloss Rage Reduction"
+	},
 	"ABILITY_RAGE_DELTA_ELECTRIFY": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -1069,6 +1077,14 @@
 			3627
 		],
 		"Label": "Infuriating Fist Rage Boost"
+	},
+	"ABILITY_RAGE_DELTA_OFFENSIVEGLOSS": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Offensive Gloss Rage Amount"
 	},
 	"ABILITY_RAGE_DELTA_PARRY": {
 		"DefaultValue": 0,
@@ -1335,6 +1351,15 @@
 		],
 		"Label": "Aggression Deterrent Range"
 	},
+	"ABILITY_RANGE_DELTA_APPREHEND": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			3768
+		],
+		"Label": "Apprehend Range"
+	},
 	"ABILITY_RANGE_DELTA_BARDBLAST": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -1598,6 +1623,22 @@
 		],
 		"Label": "Agonize Reuse Timer"
 	},
+	"ABILITY_RESETTIME_DELTA_AIRRESERVES": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsDebuffDelta",
+		"IconIds": [
+			3972
+		],
+		"Label": "Air Reserves Reuse Time"
+	},
+	"ABILITY_RESETTIME_DELTA_ANIMALPOOP": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsDebuffDelta",
+		"IconIds": [
+			3964
+		],
+		"Label": "Poop Reuse Time"
+	},
 	"ABILITY_RESETTIME_DELTA_ANTHEMOFAVOIDANCE": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -1623,6 +1664,14 @@
 			2102
 		],
 		"Label": "Barrage Reuse Timer"
+	},
+	"ABILITY_RESETTIME_DELTA_BLOCKINGSTANCE": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsDebuffDelta",
+		"IconIds": [
+			2192
+		],
+		"Label": "Blocking Stance Reuse Timer"
 	},
 	"ABILITY_RESETTIME_DELTA_BOWBASH": {
 		"DefaultValue": 0,
@@ -1830,6 +1879,14 @@
 		],
 		"Label": "Defensive Chill Reuse Timer"
 	},
+	"ABILITY_RESETTIME_DELTA_DIGDEEP": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsDebuffDelta",
+		"IconIds": [
+			3470
+		],
+		"Label": "Dig Deep Reuse Time"
+	},
 	"ABILITY_RESETTIME_DELTA_DOEEYES": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -1855,6 +1912,15 @@
 		],
 		"Label": "Double Claw Reuse Timer"
 	},
+	"ABILITY_RESETTIME_DELTA_ELEMENTALWARD": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsDebuffDelta",
+		"IconIds": [
+			3641
+		],
+		"Label": "Elemental Ward Reuse Timer"
+	},
 	"ABILITY_RESETTIME_DELTA_EMBRACEOFDESPAIR": {
 		"DisplayRule": "IfNotZero",
 		"DisplayType": "AsDebuffDelta",
@@ -1862,6 +1928,15 @@
 			3918
 		],
 		"Label": "Embrace of Despair Reuse Time"
+	},
+	"ABILITY_RESETTIME_DELTA_EMERGENCYBASH": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsDebuffDelta",
+		"IconIds": [
+			3449
+		],
+		"Label": "Emergency Bash Reuse Timer"
 	},
 	"ABILITY_RESETTIME_DELTA_FAECONDUIT": {
 		"DisplayRule": "IfNotZero",
@@ -2004,6 +2079,15 @@
 		],
 		"Label": "Heavy Shot Reuse Timer"
 	},
+	"ABILITY_RESETTIME_DELTA_HIPTHROW": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsDebuffDelta",
+		"IconIds": [
+			2110
+		],
+		"Label": "Hip Throw Reuse Timer"
+	},
 	"ABILITY_RESETTIME_DELTA_HURLLIGHTNING": {
 		"DisplayRule": "IfNotZero",
 		"DisplayType": "AsDebuffDelta",
@@ -2056,6 +2140,14 @@
 			108
 		],
 		"Label": "Thrown Knife Ability Reuse Timer"
+	},
+	"ABILITY_RESETTIME_DELTA_LENDGRACE": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsDebuffDelta",
+		"IconIds": [
+			3606
+		],
+		"Label": "Lend Grace Reuse Time"
 	},
 	"ABILITY_RESETTIME_DELTA_LETHALFORCE": {
 		"DefaultValue": 0,
@@ -2226,6 +2318,14 @@
 		],
 		"Label": "Rabbit's Foot Reuse Timer"
 	},
+	"ABILITY_RESETTIME_DELTA_REDIRECT": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsDebuffDelta",
+		"IconIds": [
+			2188
+		],
+		"Label": "Redirect Reuse Timer"
+	},
 	"ABILITY_RESETTIME_DELTA_RELENTLESSHOPE": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -2333,6 +2433,15 @@
 		],
 		"Label": "Super Fireball Reuse Timer"
 	},
+	"ABILITY_RESETTIME_DELTA_TAKETHELEAD": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsDebuffDelta",
+		"IconIds": [
+			3453
+		],
+		"Label": "Take The Lead Reuse Timer"
+	},
 	"ABILITY_RESETTIME_DELTA_TERRIFYINGBITE": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -2350,6 +2459,14 @@
 		],
 		"Label": "Thunderstrike Reuse Timer"
 	},
+	"ABILITY_RESETTIME_DELTA_TOUGHENUP": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsDebuffDelta",
+		"IconIds": [
+			3604
+		],
+		"Label": "Toughen Up Reuse Time"
+	},
 	"ABILITY_RESETTIME_DELTA_TOUGHHOOF": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -2358,6 +2475,14 @@
 			2253
 		],
 		"Label": "Tough Hoof Reuse Timer"
+	},
+	"ABILITY_RESETTIME_DELTA_TRIGGERGOLEM": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsDebuffDelta",
+		"IconIds": [
+			3460
+		],
+		"Label": "Trigger Golem Reuse Timer"
 	},
 	"ABILITY_RESETTIME_DELTA_TRUE_ROTSKIN": {
 		"DefaultValue": 0,
@@ -2699,6 +2824,14 @@
 		],
 		"Label": "Mock Taunt +"
 	},
+	"ABILITY_TAUNT_DELTA_OFFENSIVEGLOSS": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Offensive Gloss Taunt Amount"
+	},
 	"ABILITY_TAUNT_DELTA_PETATTACK": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -2888,6 +3021,15 @@
 		],
 		"Label": "Finish It Taunt +%"
 	},
+	"ABILITY_TAUNT_MOD_HEADCRACKER": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			3423
+		],
+		"Label": "Headcracker Taunt +%"
+	},
 	"ABILITY_TAUNT_MOD_PETATTACK": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
@@ -2924,6 +3066,24 @@
 		],
 		"Label": "Strategic Chomp Taunt %"
 	},
+	"ABILITY_TAUNT_MOD_PIN": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			3421
+		],
+		"Label": "Pin Taunt +%"
+	},
+	"ABILITY_TEMPTAUNT_DELTA_FASTTALK": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			3044
+		],
+		"Label": "Fast Talk Temp-Taunt"
+	},
 	"ABILITY_TEMP_TAUNT_DELTA_FEIGNINJURY": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -2932,6 +3092,94 @@
 			3808
 		],
 		"Label": "Feign Injury Temp-Taunt"
+	},
+	"ABILITY_WORKSUNDERWATER_DELTA_ARCHERY": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBool",
+		"IconIds": [
+			108
+		],
+		"Label": "Archery Abilities Work Underwater"
+	},
+	"ABILITY_WORKSUNDERWATER_DELTA_CROSSBOW": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBool",
+		"IconIds": [
+			108
+		],
+		"Label": "Crossbow Abilities Work Underwater"
+	},
+	"ABILITY_WORKSUNDERWATER_DELTA_FIREPROJECTILES": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBool",
+		"IconIds": [
+			3978
+		],
+		"Label": "Fire Magic Projectile Insulation"
+	},
+	"ABILITY_WORKSUNDERWATER_DELTA_HAMMER": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBool",
+		"IconIds": [
+			108
+		],
+		"Label": "Crossbow Abilities Work Underwater"
+	},
+	"ABILITY_WORKSUNDERWATER_DELTA_MENTALISM": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBool",
+		"IconIds": [
+			108
+		],
+		"Label": "Mentalism Abilities Work Underwater"
+	},
+	"ABILITY_WORKSUNDERWATER_DELTA_PRIEST": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBool",
+		"IconIds": [
+			108
+		],
+		"Label": "Priest Abilities Work Underwater"
+	},
+	"ABILITY_WORKSUNDERWATER_DELTA_SPIRITFOX": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBool",
+		"IconIds": [
+			108
+		],
+		"Label": "Spirit Fox Abilities Work Underwater"
+	},
+	"ABILITY_WORKSUNDERWATER_DELTA_WARDEN": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBool",
+		"IconIds": [
+			108
+		],
+		"Label": "Warden Abilities Work Underwater"
+	},
+	"ABILITY_WORKSUNDERWATER_DELTA_WEATHERWITCHING": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBool",
+		"IconIds": [
+			108
+		],
+		"Label": "Weather Witching Abilities Work Underwater"
+	},
+	"ABILITY_WORKSWHILESTUNNED_DELTA_MAJORHEAL": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBool",
+		"IconIds": [
+			108
+		],
+		"Label": "Major Healing abilities work while stunned?"
+	},
+	"ABILITY_WORKSWHILESTUNNED_DELTA_MINORHEAL": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBool",
+		"IconIds": [
+			108
+		],
+		"Label": "Minor Healing abilities work while stunned?"
 	},
 	"ABILITY_WORKSWHILESTUNNED_DELTA_MOMENTOFRESOLVE": {
 		"DisplayRule": "IfNotZero",
@@ -2964,6 +3212,14 @@
 			2208
 		],
 		"Label": "Scintillating Frost works while stunned?"
+	},
+	"ABILITY_WORKSWHILESTUNNED_DELTA_SIGNATURESUPPORT": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBool",
+		"IconIds": [
+			108
+		],
+		"Label": "Signature Support abilities work while stunned?"
 	},
 	"ABILITY_WORKSWHILESTUNNED_DELTA_UNARMEDSTRIKE": {
 		"DisplayRule": "IfNotZero",
@@ -3045,6 +3301,17 @@
 			108
 		],
 		"Label": "Core Attack Accuracy Boost"
+	},
+	"ACCURACY_DELTA_CROSSBOW": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsDoubleTimes100",
+		"IconIds": [
+			3647,
+			3648,
+			3649,
+			3650
+		],
+		"Label": "Crossbow Accuracy"
 	},
 	"ACCURACY_DELTA_EPICATTACK": {
 		"DefaultValue": 0,
@@ -3176,6 +3443,15 @@
 		],
 		"Label": "Saltwater Angling Capture Time (secs)"
 	},
+	"ANGLING_DELTA_PERFECT_LOOT_CHANCE": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Angling Perfect-Catch Bonus Loot Chance %"
+	},
 	"ANGLING_DELTA_WAITTIME": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -3224,6 +3500,87 @@
 			108
 		],
 		"Label": "Animal Handling Ability Power Cost %"
+	},
+	"ANIMALHANDLING_PET_BOOST_MAX_ARMOR": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Animal Handling Pets' Max Armor"
+	},
+	"ANIMALHANDLING_PET_BOOST_MAX_HEALTH": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Animal Handling Pets' Max Health"
+	},
+	"ANIMALHANDLING_PET_BOOST_MOD_SICEM": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Animal Handling Pets' \"Sic 'Em\" Attack Damage %"
+	},
+	"ANIMALHANDLING_PET_BOOST_MOD_SPECIALTRICK": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Animal Handling Pets' \"Clever Trick\" Attack Damage %"
+	},
+	"ANIMALHANDLING_PET_BOOST_MOD_UNIVERSAL_DIRECT": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Animal Handling Pets' Direct Damage %"
+	},
+	"ANIMALHANDLING_PET_BOOST_SICEM": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Animal Handling Pets' \"Sic 'Em\" Attack Damage"
+	},
+	"ANIMALHANDLING_PET_BOOST_SPECIALTRICK": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Animal Handling Pets' \"Clever Trick\" Attack Damage"
+	},
+	"ANIMALHANDLING_PET_BOOST_TAUNT_MOD": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsPercent",
+		"IconIds": [
+			108
+		],
+		"Label": "Animal Handling Pets' Taunt From Attack Damage %"
+	},
+	"ANIMALHANDLING_PET_BOOST_UNIVERSAL_DIRECT": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Animal Handling Pets' Direct Damage"
 	},
 	"ARCHERY_COST_MOD": {
 		"DefaultValue": 1,
@@ -4580,7 +4937,7 @@
 		"IconIds": [
 			3907
 		],
-		"Label": "Blood Mist Damage per Burst"
+		"Label": "Eruption of Vile Blood Damage"
 	},
 	"BOOST_ABILITY_BLURCUT": {
 		"DefaultValue": 0,
@@ -5780,6 +6137,14 @@
 		],
 		"Label": "Multishot Damage"
 	},
+	"BOOST_ABILITY_MUSHROOMTURRET_PET_DAMAGE": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			3699
+		],
+		"Label": "Mushroom Turret Pet Damage"
+	},
 	"BOOST_ABILITY_MYCOTOXINBOMB": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -6341,11 +6706,7 @@
 		"DisplayRule": "IfNotDefault",
 		"DisplayType": "AsBuffDelta",
 		"IconIds": [
-			3446,
-			3447,
-			3448,
-			3449,
-			3642
+			108
 		],
 		"Label": "All Shield Bash Abilities Damage"
 	},
@@ -7322,6 +7683,16 @@
 		"IsHidden": true,
 		"Label": "Shield Acid Reflect"
 	},
+	"BOOST_DANCE_LEVEL": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Effective Dance Level Boost",
+		"Tooltip": "Boost to your effective dance level."
+	},
 	"BOOST_DARKNESS": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -7483,6 +7854,14 @@
 		],
 		"Label": "Screaming Sword Damage over Time (Per Second)"
 	},
+	"BOOST_DOT_SLASHINGPOISON": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Poison Slice Damage over Time (Per Second)"
+	},
 	"BOOST_DRUIDAURAHEAL_ARMOR_SENDER": {
 		"DisplayRule": "IfNotZero",
 		"DisplayType": "AsBuffDelta",
@@ -7628,6 +8007,16 @@
 			108
 		],
 		"Label": "Cell Matrix Repair Armor/Sec"
+	},
+	"BOOST_FAIRYENERGY_MAX_LEVEL": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Fae Energy Max Monster Limit",
+		"Tooltip": "Normally, you only gain fae energy for killing a monster that is higher level than your current fae energy. This attribute boosts the monster's effective level in this regard."
 	},
 	"BOOST_FIGHTMEYOUFOOLS_HEALTH_SENDER": {
 		"DefaultValue": 0,
@@ -8072,6 +8461,14 @@
 		],
 		"Label": "Overwhelming Bite Healing"
 	},
+	"BOOST_PAINBUBBLE_MAX_ABSORB": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			3327
+		],
+		"Label": "Pain Bubble Max Damage Absorbed"
+	},
 	"BOOST_PARADOXTROT_SPRINTSPEED": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -8106,6 +8503,22 @@
 		],
 		"Label": "Golem Minion Damage"
 	},
+	"BOOST_PET_POWERGLYPH_ACCURACYBUFF": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			3799
+		],
+		"Label": "Power Glyph Accuracy Boost to Next Attack"
+	},
+	"BOOST_PET_POWERGLYPH_DAMAGEBUFF": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			3799
+		],
+		"Label": "Power Glyph Damage Bonus to Next Attack %"
+	},
 	"BOOST_PET_POWERGLYPH_DELAYEDPOWER": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -8123,6 +8536,14 @@
 			3799
 		],
 		"Label": "Power Glyph Health Restoration"
+	},
+	"BOOST_PET_POWERGLYPH_MAXPOWER": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			3799
+		],
+		"Label": "Power Glyph Max Power Boost"
 	},
 	"BOOST_PET_POWERGLYPH_POWER": {
 		"DefaultValue": 0,
@@ -8439,6 +8860,15 @@
 		"DisplayType": "AsBuffDelta",
 		"Tooltip": "on a Player, boosts their sigil pets' max health. The players's value for this attr is added to pet sigils' max health"
 	},
+	"BOOST_SKILL_ANIMALHANDLING": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			3462,
+			3934
+		],
+		"Label": "Shrill Command and Mark Weakness Damage"
+	},
 	"BOOST_SKILL_ANY_CLUB": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -8682,7 +9112,7 @@
 		"IconIds": [
 			108
 		],
-		"Label": "Sword Ability Damage to Vulnerable Enemies"
+		"Label": "Sword Ability Damage to Off-Guard Enemies"
 	},
 	"BOOST_SKILL_UNARMED": {
 		"DisplayRule": "IfNotZero",
@@ -8805,6 +9235,15 @@
 			2138
 		],
 		"Label": "Animal Handling Healing"
+	},
+	"BOOST_STRATEGICPREPARATION_ARMOR_SENDER": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			3458
+		],
+		"Label": "Strategic Preparation Armor Healing (every 4 sec)"
 	},
 	"BOOST_SUN_DAMAGE": {
 		"DisplayRule": "IfNotZero",
@@ -9107,6 +9546,14 @@
 		"DisplayType": "AsPercent",
 		"Label": "Butchering XP Boost %"
 	},
+	"CALMSEAS_RESTORE_BREATH": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			2261
+		],
+		"Label": "Calm Seas Breath Restoration"
+	},
 	"CALMSKIES_HEAL_ARMOR": {
 		"DisplayRule": "IfNotZero",
 		"DisplayType": "AsBuffDelta",
@@ -9135,7 +9582,7 @@
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
 		"DisplayType": "AsBool",
-		"Label": "Can ?"
+		"Label": "Can we change zones via respawn?"
 	},
 	"CAN_TELEPORT": {
 		"DefaultValue": 1,
@@ -9191,6 +9638,15 @@
 			105
 		],
 		"Label": "Armor from Combat Refresh Abilities"
+	},
+	"COMBAT_REFRESH_BREATH_DELTA": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			105
+		],
+		"Label": "Breath from Combat Refresh Abilities"
 	},
 	"COMBAT_REFRESH_HEALTH_DELTA": {
 		"DefaultValue": 0,
@@ -9387,6 +9843,14 @@
 		],
 		"Label": "Current Armor"
 	},
+	"CUR_BEARD_HOLD": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsInt"
+	},
+	"CUR_BEARD_SHEEN": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsInt"
+	},
 	"CUR_BLOOD": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
@@ -9413,6 +9877,10 @@
 			108
 		],
 		"Label": "Current Underwater Held Breath"
+	},
+	"CUR_BUILDUP": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsInt"
 	},
 	"CUR_CLEANLINESS": {
 		"DefaultValue": 0,
@@ -9463,6 +9931,18 @@
 		],
 		"Label": "Fatigue"
 	},
+	"CUR_FRIZZ": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsInt"
+	},
+	"CUR_HAIR_HOLD": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsInt"
+	},
+	"CUR_HAIR_SHEEN": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsInt"
+	},
 	"CUR_HEALTH": {
 		"DisplayRule": "Always",
 		"DisplayType": "AsInt",
@@ -9483,6 +9963,10 @@
 			108
 		],
 		"Label": "Current Metabolism"
+	},
+	"CUR_MOISTURE": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsInt"
 	},
 	"CUR_MOUNT_ANXIETY": {
 		"DisplayRule": "Always",
@@ -9530,6 +10014,14 @@
 			104
 		],
 		"Label": "Current Rage"
+	},
+	"CUR_SCALP_IRRITATION": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsInt"
+	},
+	"CUR_STRAND_STRESS": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsInt"
 	},
 	"CUR_TEMPEST_ENERGY": {
 		"DisplayRule": "IfNotZero",
@@ -9615,6 +10107,15 @@
 		"DisplayType": "AsBuffMod",
 		"Label": "Detected-By-Monsters Range %"
 	},
+	"DO_NOTHING": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Do Nothing"
+	},
 	"DRUID_COST_MOD": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
@@ -9636,6 +10137,15 @@
 			3844
 		],
 		"Label": "Summoned Tornados Can Debuff?"
+	},
+	"ENEMY_SEARCH_RADIUS": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Enemy Detection Radius"
 	},
 	"EQUIPMENT_CAP_MASK": {
 		"DisplayRule": "Never",
@@ -9848,7 +10358,7 @@
 		"DisplayType": "AsBuffDelta"
 	},
 	"GRAFFITI_INSPIRATION": {
-		"DefaultValue": 0.08,
+		"DefaultValue": 0.15,
 		"DisplayRule": "IfNotDefault",
 		"DisplayType": "AsBuffMod",
 		"IconIds": [
@@ -9864,6 +10374,47 @@
 			108
 		],
 		"Label": "Falling Speed"
+	},
+	"HAIRBOOST_ARMOR_REGEN_PROTECTIVEGLOSS": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Protective Gloss Armor Regen"
+	},
+	"HAIRBOOST_DURATION_STUNNINGGLOSS": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Stunning Gloss Duration"
+	},
+	"HAIRBOOST_HEALING_PROTECTIVEGLOSS": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Protective Gloss Healing"
+	},
+	"HAIRBOOST_SPRINT_INSPIRINGGLOSS": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Inspiring Gloss Sprint Boost"
+	},
+	"HAIRGLOSS_POWER_MOD": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsDebuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Hair Gloss Power Cost Multiplier"
 	},
 	"HAMMER_COST_DELTA": {
 		"DefaultValue": 0,
@@ -10333,6 +10884,15 @@
 		"DisplayRule": "Never",
 		"DisplayType": "AsBuffDelta"
 	},
+	"IS_SEARCHING_AREA": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Search Mode?"
+	},
 	"IS_SPAWNED": {
 		"DisplayRule": "Never",
 		"DisplayType": "AsBuffDelta"
@@ -10364,7 +10924,7 @@
 		"DisplayRule": "IfNotDefault",
 		"DisplayType": "AsBool",
 		"IsHidden": true,
-		"Label": "Is Combat-Vulnerable?"
+		"Label": "Is Off-Guard?"
 	},
 	"IS_WARDEN": {
 		"DisplayRule": "Always",
@@ -10388,6 +10948,10 @@
 			108
 		],
 		"Label": "Jump Duration"
+	},
+	"KEELFLIP_RECENT_LOSSES": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsBuffDelta"
 	},
 	"KNIFE_COST_MOD": {
 		"DefaultValue": 1,
@@ -10469,7 +11033,7 @@
 	"LOOT_CHANCE_BONUS_GARDENING": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffMod",
+		"DisplayType": "AsPercent",
 		"IconIds": [
 			108
 		],
@@ -10479,7 +11043,7 @@
 	"LOOT_CHANCE_EXTRA_BASICWOOD": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffMod",
+		"DisplayType": "AsPercent",
 		"IconIds": [
 			108
 		],
@@ -10489,7 +11053,7 @@
 	"LOOT_CHANCE_EXTRA_BONES": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffMod",
+		"DisplayType": "AsPercent",
 		"IconIds": [
 			108
 		],
@@ -10499,7 +11063,7 @@
 	"LOOT_CHANCE_EXTRA_FISH": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffMod",
+		"DisplayType": "AsPercent",
 		"IconIds": [
 			108
 		],
@@ -10509,7 +11073,7 @@
 	"LOOT_CHANCE_EXTRA_FRUIT": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffMod",
+		"DisplayType": "AsPercent",
 		"IconIds": [
 			108
 		],
@@ -10519,35 +11083,37 @@
 	"LOOT_CHANCE_EXTRA_GEMS": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffMod",
+		"DisplayType": "AsPercent",
 		"IconIds": [
 			108
 		],
-		"Label": "Chance for Extra Gems from Surveys %"
+		"Label": "Chance for Extra Gems from Surveys %",
+		"Tooltip": "When surveying, this is the chance you find extra gems."
 	},
 	"LOOT_CHANCE_EXTRA_MINING": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffMod",
+		"DisplayType": "AsPercent",
 		"IconIds": [
 			108
 		],
-		"Label": "Chance for Extra Minerals from Surveys %"
+		"Label": "Chance for Extra Minerals from Surveys %",
+		"Tooltip": "When surveying, this is the chance you find extra minerals."
 	},
 	"LOOT_CHANCE_EXTRA_MINING_MANUAL": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffMod",
+		"DisplayType": "AsPercent",
 		"IconIds": [
 			108
 		],
-		"Label": "Chance for Extra Minerals when Mining %",
-		"Tooltip": "When mining by hand (not from surveys), this is the chance you find extra minerals."
+		"Label": "Chance for Extra Yield when Mining %",
+		"Tooltip": "When mining by hand (not from surveys), this is the chance you find extra minerals or gems."
 	},
 	"LOOT_CHANCE_EXTRA_MUSHROOMS": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffMod",
+		"DisplayType": "AsPercent",
 		"IconIds": [
 			108
 		],
@@ -10557,7 +11123,7 @@
 	"LOOT_CHANCE_EXTRA_PERFECTWOOD": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffMod",
+		"DisplayType": "AsPercent",
 		"IconIds": [
 			108
 		],
@@ -10567,7 +11133,7 @@
 	"LOOT_CHANCE_EXTRA_SEEDS": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffMod",
+		"DisplayType": "AsPercent",
 		"IconIds": [
 			108
 		],
@@ -10600,6 +11166,14 @@
 		"DisplayRule": "Never",
 		"DisplayType": "AsBuffDelta",
 		"Tooltip": "When you collect flower seeds in the wilderness, this affects your chance of getting a thorn instead of a seed. (The bonus seed from LOOT_CHANCE_EXTRA_SEEDS is unaffected.)"
+	},
+	"LOOT_WEIGHT_DELTA_HAIR": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Tooltip": "When you kill certain hairy creatures, this affects your chance of gathering their hair via loot."
 	},
 	"LOW_CLEANLINESS_XP_EARNED_MOD": {
 		"DefaultValue": 1,
@@ -10715,6 +11289,15 @@
 		],
 		"Label": "Max Breeding Attempts"
 	},
+	"MAX_CASINO_ROULETTE_BET": {
+		"DefaultValue": 100,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Max Roulette Bet (per game)"
+	},
 	"MAX_CASINO_VAULT_SIZE": {
 		"DisplayRule": "Always",
 		"DisplayType": "AsInt",
@@ -10779,6 +11362,15 @@
 			108
 		],
 		"Label": "Inventory Slots"
+	},
+	"MAX_MAP_DESTINATION_MARKERS": {
+		"DefaultValue": 10,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsInt",
+		"IconIds": [
+			108
+		],
+		"Label": "Max Active Survey Markers"
 	},
 	"MAX_MAP_PINS_PER_AREA": {
 		"DefaultValue": 5,
@@ -10974,6 +11566,10 @@
 	"MEZ_HISTORY_PSYCHOLOGY": {
 		"DisplayRule": "Never",
 		"DisplayType": "AsBuffDelta"
+	},
+	"MIN_SCALP_IRRITATION": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsInt"
 	},
 	"MISS_CHANCE": {
 		"DefaultValue": 0,
@@ -11893,7 +12489,7 @@
 		"IconIds": [
 			3907
 		],
-		"Label": "Blood Mist Damage per Burst %"
+		"Label": "Eruption of Vile Blood Damage %"
 	},
 	"MOD_ABILITY_BLURCUT": {
 		"DefaultValue": 1,
@@ -13050,6 +13646,14 @@
 		],
 		"Label": "Multishot Damage %"
 	},
+	"MOD_ABILITY_MUSHROOMTURRET_PET_DAMAGE": {
+		"DisplayRule": "IfNotOne",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			3699
+		],
+		"Label": "Mushroom Turret Pet Damage %"
+	},
 	"MOD_ABILITY_MYCOTOXINBOMB": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
@@ -13585,11 +14189,7 @@
 		"DisplayRule": "IfNotDefault",
 		"DisplayType": "AsBuffMod",
 		"IconIds": [
-			3446,
-			3447,
-			3448,
-			3449,
-			3642
+			108
 		],
 		"Label": "All Shield Bash Abilities Damage %"
 	},
@@ -14138,7 +14738,7 @@
 	"MOD_ACID_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14147,7 +14747,7 @@
 	"MOD_ACID_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14178,7 +14778,7 @@
 	"MOD_COLD_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14187,7 +14787,7 @@
 	"MOD_COLD_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14246,7 +14846,7 @@
 	"MOD_CRUSHING_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14255,7 +14855,7 @@
 	"MOD_CRUSHING_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14273,7 +14873,7 @@
 	"MOD_DARKNESS_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14282,7 +14882,7 @@
 	"MOD_DARKNESS_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14300,7 +14900,7 @@
 	"MOD_DEMONIC_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14309,7 +14909,7 @@
 	"MOD_DEMONIC_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14327,7 +14927,7 @@
 	"MOD_DIVINE_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14336,7 +14936,7 @@
 	"MOD_DIVINE_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14368,7 +14968,7 @@
 	"MOD_ELECTRICITY_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14377,7 +14977,7 @@
 	"MOD_ELECTRICITY_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14400,7 +15000,7 @@
 	"MOD_FIRE_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14409,7 +15009,7 @@
 	"MOD_FIRE_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14427,7 +15027,7 @@
 	"MOD_FUNGUS_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14436,7 +15036,7 @@
 	"MOD_FUNGUS_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14462,6 +15062,10 @@
 		"DisplayRule": "Never",
 		"DisplayType": "AsBuffDelta",
 		"Tooltip": "on a Player, boosts the healing of their pet healing sigils"
+	},
+	"MOD_HOLD_DECAY": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsInt"
 	},
 	"MOD_MAJORHEAL_RECEIVER": {
 		"DefaultValue": 1,
@@ -14502,7 +15106,7 @@
 	"MOD_NATURE_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14511,11 +15115,21 @@
 	"MOD_NATURE_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
 		"Label": "Indirect Nature Damage %"
+	},
+	"MOD_ORATORY_DURATION": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Oratory Duration %",
+		"Tooltip": "Multiplier for the duration of any buffs resulting from your oration."
 	},
 	"MOD_PET_DOT": {
 		"DefaultValue": 1,
@@ -14538,7 +15152,7 @@
 	"MOD_PIERCING_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14547,7 +15161,7 @@
 	"MOD_PIERCING_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14565,7 +15179,7 @@
 	"MOD_POISON_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14574,7 +15188,7 @@
 	"MOD_POISON_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14600,7 +15214,7 @@
 	"MOD_PSYCHIC_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14609,7 +15223,7 @@
 	"MOD_PSYCHIC_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14636,7 +15250,7 @@
 	"MOD_SEAFOOD_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -14645,16 +15259,29 @@
 	"MOD_SEAFOOD_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
 		"Label": "Indirect Seafood Damage %"
 	},
+	"MOD_SHEEN_DECAY": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsInt"
+	},
 	"MOD_SIGILSCRIPTING_PET_HEALTH": {
 		"DisplayRule": "Never",
 		"DisplayType": "AsBuffDelta",
 		"Tooltip": "on a Player, boosts their sigil pets' max health. The player's value for this attr is a multiplier on the pet sigils' max health"
+	},
+	"MOD_SKILL_ALL_ANIMALHANDLING": {
+		"DisplayRule": "IfNotZero",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			3462,
+			3934
+		],
+		"Label": "Shrill Command and Mark Weakness Damage %"
 	},
 	"MOD_SKILL_ALL_ARCHERY": {
 		"DefaultValue": 1,
@@ -14674,6 +15301,54 @@
 		],
 		"Label": "Bard Damage %"
 	},
+	"MOD_SKILL_ALL_BATTLECHEMISTRY": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Battle Chemistry Damage %"
+	},
+	"MOD_SKILL_ALL_COW": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Cow Damage %"
+	},
+	"MOD_SKILL_ALL_CROSSBOW": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			3647,
+			3648,
+			3649,
+			3650
+		],
+		"Label": "Crossbow Damage %"
+	},
+	"MOD_SKILL_ALL_DEER": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Deer Damage %"
+	},
+	"MOD_SKILL_ALL_DRUID": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Druid Damage %"
+	},
 	"MOD_SKILL_ALL_FIREMAGIC": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
@@ -14682,6 +15357,24 @@
 			108
 		],
 		"Label": "Fire Magic Damage %"
+	},
+	"MOD_SKILL_ALL_GIANTBAT": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Giant Bat Damage %"
+	},
+	"MOD_SKILL_ALL_ICEMAGIC": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Ice Magic Damage %"
 	},
 	"MOD_SKILL_ALL_KNIFE": {
 		"DefaultValue": 1,
@@ -14692,6 +15385,42 @@
 		],
 		"Label": "Knife Damage %"
 	},
+	"MOD_SKILL_ALL_MENTALISM": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Mentalism Damage %"
+	},
+	"MOD_SKILL_ALL_NECROMANCY": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Necromancy Damage %"
+	},
+	"MOD_SKILL_ALL_PIG": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Pig Damage %"
+	},
+	"MOD_SKILL_ALL_PRIEST": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Priest Damage %"
+	},
 	"MOD_SKILL_ALL_PSYCHOLOGY": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
@@ -14700,6 +15429,51 @@
 			108
 		],
 		"Label": "Psychology Damage %"
+	},
+	"MOD_SKILL_ALL_RABBIT": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Rabbit Damage %"
+	},
+	"MOD_SKILL_ALL_SHIELD": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Shield Damage %"
+	},
+	"MOD_SKILL_ALL_SPIDER": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Spider Damage %"
+	},
+	"MOD_SKILL_ALL_SPIRITFOX": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Spirit Fox Damage %"
+	},
+	"MOD_SKILL_ALL_STAFF": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Staff Damage %"
 	},
 	"MOD_SKILL_ALL_SWORD": {
 		"DefaultValue": 1,
@@ -14710,6 +15484,33 @@
 		],
 		"Label": "Sword Damage %"
 	},
+	"MOD_SKILL_ALL_UNARMED": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Unarmed Damage %"
+	},
+	"MOD_SKILL_ALL_VAMPIRISM": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Vampirism Damage %"
+	},
+	"MOD_SKILL_ALL_WARDEN": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Warden Damage %"
+	},
 	"MOD_SKILL_ALL_WEATHERWITCHING": {
 		"DisplayRule": "IfNotZero",
 		"DisplayType": "AsBuffMod",
@@ -14717,6 +15518,15 @@
 			108
 		],
 		"Label": "Weather Witching Direct Damage %"
+	},
+	"MOD_SKILL_ALL_WEREWOLF": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Werewolf Damage %"
 	},
 	"MOD_SKILL_ANIMALHANDLING": {
 		"DisplayRule": "IfNotOne",
@@ -15006,7 +15816,7 @@
 	"MOD_SLASHING_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -15015,7 +15825,7 @@
 	"MOD_SLASHING_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -15033,7 +15843,7 @@
 	"MOD_SONIC_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -15042,7 +15852,7 @@
 	"MOD_SONIC_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -15060,7 +15870,7 @@
 	"MOD_TRAUMA_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -15069,7 +15879,7 @@
 	"MOD_TRAUMA_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -15087,7 +15897,7 @@
 	"MOD_UNIVERSAL_DIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -15096,7 +15906,7 @@
 	"MOD_UNIVERSAL_INDIRECT": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsBuffMod",
 		"IconIds": [
 			107
 		],
@@ -15196,6 +16006,10 @@
 		"DisplayType": "AsBuffDelta"
 	},
 	"MONSTER_IGNORES_VISIBILITY": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsBuffDelta"
+	},
+	"MONSTER_INITIAL_COMBAT_XP_VALUE_MOD": {
 		"DisplayRule": "Never",
 		"DisplayType": "AsBuffDelta"
 	},
@@ -15528,7 +16342,7 @@
 	"NONCOMBAT_SPRINT_BOOST": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffDelta",
+		"DisplayType": "AsDouble",
 		"IconIds": [
 			108
 		],
@@ -15598,6 +16412,15 @@
 			108
 		],
 		"Label": "Cost of NPC Training %"
+	},
+	"NPC_MOD_TRAININGCOST_COUNCILS": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Cost of NPC Training (when paid in Councils) %"
 	},
 	"NPC_PERFORMANCE_SKILL_LEVEL": {
 		"DisplayRule": "Never",
@@ -15892,17 +16715,23 @@
 		"Label": "Radiation Protection"
 	},
 	"RAGE_INFLICT_DELTA": {
-		"DisplayRule": "Never",
-		"DisplayType": "AsBuffDelta"
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Monster Rage Infliction",
+		"Tooltip": "Every attack induces this amount of rage in the enemy, in addition to its normal amount of rage"
 	},
 	"RAGE_INFLICT_MOD": {
 		"DefaultValue": 1,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsPercent",
+		"DisplayType": "AsDebuffMod",
 		"IconIds": [
 			108
 		],
-		"Label": "Monster Rage Boost %"
+		"Label": "Monster Rage Infliction %"
 	},
 	"RAGE_MOD_SKILL_HAMMER": {
 		"DefaultValue": 1,
@@ -15952,7 +16781,7 @@
 	"RECIPE_CHANCE_EXTRA_FISHSCALES": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffMod",
+		"DisplayType": "AsPercent",
 		"IconIds": [
 			108
 		],
@@ -15962,7 +16791,7 @@
 	"RECIPE_CHANCE_EXTRA_PERFECTCOTTON": {
 		"DefaultValue": 0,
 		"DisplayRule": "IfNotDefault",
-		"DisplayType": "AsBuffMod",
+		"DisplayType": "AsPercent",
 		"IconIds": [
 			108
 		],
@@ -15991,6 +16820,14 @@
 			108
 		],
 		"Label": "Righteousness"
+	},
+	"ROULETTE_CUR_BET_TOTAL": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsBuffDelta"
+	},
+	"ROULETTE_CUR_GAME_ID": {
+		"DisplayRule": "Never",
+		"DisplayType": "AsBuffDelta"
 	},
 	"SAFECRACKING_XP_EARNED_MOD": {
 		"DisplayRule": "IfNotOne",
@@ -16165,6 +17002,30 @@
 			3650
 		],
 		"Label": "Crossbow Attack Power Cost"
+	},
+	"SKILL_CRIT_CHANCE_DELTA_CROSSBOW": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			3647,
+			3648,
+			3649,
+			3650
+		],
+		"Label": "Crossbow Critical-Hit Chance %"
+	},
+	"SKILL_CRIT_DAMAGE_MOD_CROSSBOW": {
+		"DefaultValue": 1,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			3647,
+			3648,
+			3649,
+			3650
+		],
+		"Label": "Crossbow Critical-Hit Damage %"
 	},
 	"SKILL_RESETTIME_DELTA_CROSSBOW": {
 		"DefaultValue": 0,
@@ -16537,6 +17398,15 @@
 	"STATEHELM_RENOWN": {
 		"DisplayRule": "Never",
 		"DisplayType": "AsBuffDelta"
+	},
+	"STEALTH_LEVEL": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Stealth Level"
 	},
 	"STRINGED_INSTRUMENT_COMPETENCE": {
 		"DefaultValue": 0,
@@ -17492,6 +18362,51 @@
 			108
 		],
 		"Label": "Weather Witching Ability Power Cost %"
+	},
+	"WEATHERWITCHING_PET_BOOST_EVASION_CHANCE": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Weather Witching Pets' Evasion Chance"
+	},
+	"WEATHERWITCHING_PET_BOOST_MAX_ARMOR": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Weather Witching Pets' Max Armor"
+	},
+	"WEATHERWITCHING_PET_BOOST_MAX_HEALTH": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Weather Witching Pets' Max Health"
+	},
+	"WEATHERWITCHING_PET_BOOST_MOD_UNIVERSAL_DIRECT": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffMod",
+		"IconIds": [
+			108
+		],
+		"Label": "Weather Witching Pets' Direct Damage %"
+	},
+	"WEATHERWITCHING_PET_BOOST_UNIVERSAL_DIRECT": {
+		"DefaultValue": 0,
+		"DisplayRule": "IfNotDefault",
+		"DisplayType": "AsBuffDelta",
+		"IconIds": [
+			108
+		],
+		"Label": "Weather Witching Pets' Direct Damage"
 	},
 	"WEREWOLF_BUFF_POINTS": {
 		"DisplayRule": "IfNotZero",

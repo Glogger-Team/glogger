@@ -1,11 +1,11 @@
 {
   "abilities.json": {
-    "total_entries": 5877,
+    "total_entries": 6003,
     "structure": "map",
     "fields": {
       "AbilityGroup": {
-        "count": 214,
-        "pct": 3.6,
+        "count": 227,
+        "pct": 3.8,
         "types": [
           "string"
         ],
@@ -15,8 +15,8 @@
         ]
       },
       "AbilityGroupName": {
-        "count": 141,
-        "pct": 2.4,
+        "count": 154,
+        "pct": 2.6,
         "types": [
           "string"
         ],
@@ -26,7 +26,7 @@
         ]
       },
       "AmmoConsumeChance": {
-        "count": 95,
+        "count": 96,
         "pct": 1.6,
         "types": [
           "integer",
@@ -38,7 +38,7 @@
         ]
       },
       "AmmoDescription": {
-        "count": 613,
+        "count": 622,
         "pct": 10.4,
         "types": [
           "string"
@@ -49,7 +49,7 @@
         ]
       },
       "AmmoKeywords": {
-        "count": 613,
+        "count": 622,
         "pct": 10.4,
         "types": [
           "array<object>"
@@ -60,19 +60,19 @@
         ]
       },
       "AmmoStickChance": {
-        "count": 267,
-        "pct": 4.5,
+        "count": 281,
+        "pct": 4.7,
         "types": [
           "integer",
           "number"
         ],
         "samples": [
-          0.8,
-          0.7
+          0.5,
+          0.5
         ]
       },
       "Animation": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "string"
@@ -105,8 +105,8 @@
         ]
       },
       "AttributesThatDeltaCritChance": {
-        "count": 50,
-        "pct": 0.9,
+        "count": 104,
+        "pct": 1.7,
         "types": [
           "array<string>"
         ],
@@ -127,8 +127,8 @@
         ]
       },
       "AttributesThatDeltaPowerCost": {
-        "count": 4430,
-        "pct": 75.4,
+        "count": 4504,
+        "pct": 75.0,
         "types": [
           "array<string>"
         ],
@@ -138,7 +138,7 @@
         ]
       },
       "AttributesThatDeltaResetTime": {
-        "count": 5753,
+        "count": 5878,
         "pct": 97.9,
         "types": [
           "array<string>"
@@ -148,9 +148,20 @@
           "[\"ABILITY_RESETTIME_DELTA\"]"
         ]
       },
+      "AttributesThatDeltaWorksUnderwater": {
+        "count": 671,
+        "pct": 11.2,
+        "types": [
+          "array<string>"
+        ],
+        "samples": [
+          "[\"ABILITY_WORKSUNDERWATER_DELTA_ARCHERY\"]",
+          "[\"ABILITY_WORKSUNDERWATER_DELTA_ARCHERY\"]"
+        ]
+      },
       "AttributesThatDeltaWorksWhileStunned": {
-        "count": 65,
-        "pct": 1.1,
+        "count": 404,
+        "pct": 6.7,
         "types": [
           "array<string>"
         ],
@@ -171,8 +182,8 @@
         ]
       },
       "AttributesThatModPowerCost": {
-        "count": 4041,
-        "pct": 68.8,
+        "count": 4059,
+        "pct": 67.6,
         "types": [
           "array<string>"
         ],
@@ -182,8 +193,8 @@
         ]
       },
       "CanBeOnSidebar": {
-        "count": 460,
-        "pct": 7.8,
+        "count": 519,
+        "pct": 8.6,
         "types": [
           "boolean"
         ],
@@ -194,7 +205,7 @@
       },
       "CanSuppressMonsterShout": {
         "count": 303,
-        "pct": 5.2,
+        "pct": 5.0,
         "types": [
           "boolean"
         ],
@@ -205,7 +216,7 @@
       },
       "CanTargetUntargetableEnemies": {
         "count": 9,
-        "pct": 0.2,
+        "pct": 0.1,
         "types": [
           "boolean"
         ],
@@ -215,8 +226,8 @@
         ]
       },
       "CausesOfDeath": {
-        "count": 5380,
-        "pct": 91.5,
+        "count": 5482,
+        "pct": 91.3,
         "types": [
           "array<string>"
         ],
@@ -227,7 +238,7 @@
       },
       "CombatRefreshBaseAmount": {
         "count": 379,
-        "pct": 6.4,
+        "pct": 6.3,
         "types": [
           "integer"
         ],
@@ -237,7 +248,7 @@
         ]
       },
       "ConditionalKeywords": {
-        "count": 922,
+        "count": 941,
         "pct": 15.7,
         "types": [
           "array<object>"
@@ -259,7 +270,7 @@
         ]
       },
       "DamageType": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "string"
@@ -270,18 +281,18 @@
         ]
       },
       "DelayLoopIsAbortedIfAttacked": {
-        "count": 129,
-        "pct": 2.2,
+        "count": 127,
+        "pct": 2.1,
         "types": [
           "boolean"
         ],
         "samples": [
-          true,
-          true
+          false,
+          false
         ]
       },
       "DelayLoopIsOnlyUsedInCombat": {
-        "count": 39,
+        "count": 45,
         "pct": 0.7,
         "types": [
           "boolean"
@@ -292,19 +303,19 @@
         ]
       },
       "DelayLoopMessage": {
-        "count": 151,
-        "pct": 2.6,
+        "count": 149,
+        "pct": 2.5,
         "types": [
           "string"
         ],
         "samples": [
-          "Planting...",
-          "Planting..."
+          "Sewing Wounds",
+          "Sewing Wounds, Applying Balm"
         ]
       },
       "DelayLoopTime": {
-        "count": 162,
-        "pct": 2.8,
+        "count": 160,
+        "pct": 2.7,
         "types": [
           "integer"
         ],
@@ -314,7 +325,7 @@
         ]
       },
       "Description": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "string"
@@ -325,30 +336,30 @@
         ]
       },
       "EffectKeywordReqErrorMessage": {
-        "count": 3,
+        "count": 9,
         "pct": 0.1,
         "types": [
           "string"
         ],
         "samples": [
           "Can't graffiti here",
-          "Can't graffiti here"
+          "Your hair is not properly glossed!"
         ]
       },
       "EffectKeywordReqs": {
-        "count": 3,
+        "count": 9,
         "pct": 0.1,
         "types": [
           "array<string>"
         ],
         "samples": [
           "[\"GraffitiSpot\"]",
-          "[\"GraffitiSpot\"]"
+          "[\"HairGlossInspire\"]"
         ]
       },
       "EffectKeywordsIndicatingEnabled": {
-        "count": 119,
-        "pct": 2.0,
+        "count": 126,
+        "pct": 2.1,
         "types": [
           "array<string>"
         ],
@@ -369,7 +380,7 @@
         ]
       },
       "IconID": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "integer"
@@ -391,8 +402,8 @@
         ]
       },
       "InternalAbility": {
-        "count": 244,
-        "pct": 4.2,
+        "count": 245,
+        "pct": 4.1,
         "types": [
           "boolean"
         ],
@@ -402,7 +413,7 @@
         ]
       },
       "InternalName": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "string"
@@ -413,7 +424,7 @@
         ]
       },
       "InventoryKeywordReqErrorMessage": {
-        "count": 13,
+        "count": 14,
         "pct": 0.2,
         "types": [
           "string"
@@ -424,7 +435,7 @@
         ]
       },
       "InventoryKeywordReqs": {
-        "count": 13,
+        "count": 14,
         "pct": 0.2,
         "types": [
           "array<string>"
@@ -435,8 +446,8 @@
         ]
       },
       "IsCosmeticPet": {
-        "count": 42,
-        "pct": 0.7,
+        "count": 64,
+        "pct": 1.1,
         "types": [
           "boolean"
         ],
@@ -446,8 +457,8 @@
         ]
       },
       "IsHarmless": {
-        "count": 1894,
-        "pct": 32.2,
+        "count": 1958,
+        "pct": 32.6,
         "types": [
           "boolean"
         ],
@@ -457,19 +468,19 @@
         ]
       },
       "IsTimerResetWhenDisabling": {
-        "count": 16,
-        "pct": 0.3,
+        "count": 22,
+        "pct": 0.4,
         "types": [
           "boolean"
         ],
         "samples": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "ItemKeywordReqErrorMessage": {
-        "count": 2294,
-        "pct": 39.0,
+        "count": 2307,
+        "pct": 38.4,
         "types": [
           "string"
         ],
@@ -479,8 +490,8 @@
         ]
       },
       "ItemKeywordReqs": {
-        "count": 3602,
-        "pct": 61.3,
+        "count": 3621,
+        "pct": 60.3,
         "types": [
           "array<string>"
         ],
@@ -490,8 +501,8 @@
         ]
       },
       "Keywords": {
-        "count": 5741,
-        "pct": 97.7,
+        "count": 5857,
+        "pct": 97.6,
         "types": [
           "array<string>"
         ],
@@ -501,7 +512,7 @@
         ]
       },
       "Level": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "integer"
@@ -512,7 +523,7 @@
         ]
       },
       "Name": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "string"
@@ -523,8 +534,8 @@
         ]
       },
       "PetTypeTagReq": {
-        "count": 216,
-        "pct": 3.7,
+        "count": 218,
+        "pct": 3.6,
         "types": [
           "string"
         ],
@@ -534,8 +545,8 @@
         ]
       },
       "PetTypeTagReqMax": {
-        "count": 216,
-        "pct": 3.7,
+        "count": 218,
+        "pct": 3.6,
         "types": [
           "integer"
         ],
@@ -545,8 +556,8 @@
         ]
       },
       "Prerequisite": {
-        "count": 3692,
-        "pct": 62.8,
+        "count": 3708,
+        "pct": 61.8,
         "types": [
           "string"
         ],
@@ -556,8 +567,8 @@
         ]
       },
       "Projectile": {
-        "count": 1036,
-        "pct": 17.6,
+        "count": 1053,
+        "pct": 17.5,
         "types": [
           "string"
         ],
@@ -567,7 +578,7 @@
         ]
       },
       "PvE": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "object"
@@ -578,8 +589,8 @@
         ]
       },
       "Rank": {
-        "count": 128,
-        "pct": 2.2,
+        "count": 129,
+        "pct": 2.1,
         "types": [
           "string"
         ],
@@ -589,7 +600,7 @@
         ]
       },
       "ResetTime": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "integer",
@@ -600,20 +611,31 @@
           1.5
         ]
       },
+      "ResetTimeIsOnlineOnly": {
+        "count": 18,
+        "pct": 0.3,
+        "types": [
+          "boolean"
+        ],
+        "samples": [
+          true,
+          true
+        ]
+      },
       "SelfParticle": {
-        "count": 478,
-        "pct": 8.1,
+        "count": 480,
+        "pct": 8.0,
         "types": [
           "string"
         ],
         "samples": [
-          "ElectricityBurst",
-          "DeathExplosion"
+          "ShadowExplosionHand",
+          "ElectricityBurst"
         ]
       },
       "SelfPreParticle": {
-        "count": 342,
-        "pct": 5.8,
+        "count": 343,
+        "pct": 5.7,
         "types": [
           "string"
         ],
@@ -623,8 +645,8 @@
         ]
       },
       "SharesResetTimerWith": {
-        "count": 3902,
-        "pct": 66.4,
+        "count": 3924,
+        "pct": 65.4,
         "types": [
           "string"
         ],
@@ -634,7 +656,7 @@
         ]
       },
       "Skill": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "string"
@@ -645,8 +667,8 @@
         ]
       },
       "SpecialCasterRequirements": {
-        "count": 503,
-        "pct": 8.6,
+        "count": 507,
+        "pct": 8.4,
         "types": [
           "array<object>",
           "object"
@@ -658,7 +680,7 @@
       },
       "SpecialCasterRequirementsErrorMessage": {
         "count": 369,
-        "pct": 6.3,
+        "pct": 6.1,
         "types": [
           "string"
         ],
@@ -668,8 +690,8 @@
         ]
       },
       "SpecialInfo": {
-        "count": 1997,
-        "pct": 34.0,
+        "count": 2051,
+        "pct": 34.2,
         "types": [
           "string"
         ],
@@ -689,8 +711,19 @@
           1
         ]
       },
+      "SummonName": {
+        "count": 66,
+        "pct": 1.1,
+        "types": [
+          "string"
+        ],
+        "samples": [
+          "Death on a Leash",
+          "Radish"
+        ]
+      },
       "Target": {
-        "count": 5877,
+        "count": 6003,
         "pct": 100.0,
         "types": [
           "string"
@@ -712,8 +745,8 @@
         ]
       },
       "TargetParticle": {
-        "count": 3646,
-        "pct": 62.0,
+        "count": 3700,
+        "pct": 61.6,
         "types": [
           "string"
         ],
@@ -734,8 +767,8 @@
         ]
       },
       "UpgradeOf": {
-        "count": 3893,
-        "pct": 66.2,
+        "count": 3919,
+        "pct": 65.3,
         "types": [
           "string"
         ],
@@ -745,8 +778,8 @@
         ]
       },
       "WorksInCombat": {
-        "count": 141,
-        "pct": 2.4,
+        "count": 164,
+        "pct": 2.7,
         "types": [
           "boolean"
         ],
@@ -756,8 +789,8 @@
         ]
       },
       "WorksUnderwater": {
-        "count": 1366,
-        "pct": 23.2,
+        "count": 1210,
+        "pct": 20.2,
         "types": [
           "boolean"
         ],
@@ -767,8 +800,8 @@
         ]
       },
       "WorksWhileFalling": {
-        "count": 1025,
-        "pct": 17.4,
+        "count": 1060,
+        "pct": 17.7,
         "types": [
           "boolean"
         ],
@@ -778,8 +811,8 @@
         ]
       },
       "WorksWhileMounted": {
-        "count": 14,
-        "pct": 0.2,
+        "count": 20,
+        "pct": 0.3,
         "types": [
           "boolean"
         ],
@@ -790,7 +823,7 @@
       },
       "WorksWhileStunned": {
         "count": 62,
-        "pct": 1.1,
+        "pct": 1.0,
         "types": [
           "boolean"
         ],
@@ -817,23 +850,34 @@
     "fields": {}
   },
   "advancementtables.json": {
-    "total_entries": 440,
+    "total_entries": 592,
     "structure": "map",
     "fields": {
+      "Keywords": {
+        "count": 152,
+        "pct": 25.7,
+        "types": [
+          "array<string>"
+        ],
+        "samples": [
+          "[\"MastercraftingBonus\"]",
+          "[\"MastercraftingBonus\"]"
+        ]
+      },
       "Level_01": {
-        "count": 390,
-        "pct": 88.6,
+        "count": 541,
+        "pct": 91.4,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"VULN_CRUSHING\": 0.25, \"VULN_DARKNESS\": -0.5, \"VULN_FIRE\": 0.25, \"VULN_NATURE\": 0.25, \"VULN_POISON\": -0.5, \"VULN_TRAUMA...",
-          "{\"VULN_ACID\": 0.25, \"VULN_CRUSHING\": -0.25, \"VULN_ELECTRICITY\": 0.25, \"VULN_TRAUMA\": -0.25}"
+          "{\"MONSTER_VULNERABILITY_CHANCE\": 0.2, \"VULN_CRUSHING\": 0.25, \"VULN_DARKNESS\": -0.5, \"VULN_FIRE\": 0.25, \"VULN_NATURE\": 0....",
+          "{\"MONSTER_VULNERABILITY_CHANCE\": 0.1, \"VULN_ACID\": 0.25, \"VULN_CRUSHING\": -0.25, \"VULN_ELECTRICITY\": 0.25, \"VULN_TRAUMA\"..."
         ]
       },
       "Level_02": {
-        "count": 186,
-        "pct": 42.3,
+        "count": 326,
+        "pct": 55.1,
         "types": [
           "object"
         ],
@@ -843,8 +887,8 @@
         ]
       },
       "Level_03": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 318,
+        "pct": 53.7,
         "types": [
           "object"
         ],
@@ -854,8 +898,8 @@
         ]
       },
       "Level_04": {
-        "count": 193,
-        "pct": 43.9,
+        "count": 333,
+        "pct": 56.2,
         "types": [
           "object"
         ],
@@ -865,8 +909,8 @@
         ]
       },
       "Level_05": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 334,
+        "pct": 56.4,
         "types": [
           "object"
         ],
@@ -876,8 +920,8 @@
         ]
       },
       "Level_06": {
-        "count": 184,
-        "pct": 41.8,
+        "count": 324,
+        "pct": 54.7,
         "types": [
           "object"
         ],
@@ -887,8 +931,8 @@
         ]
       },
       "Level_07": {
-        "count": 198,
-        "pct": 45.0,
+        "count": 338,
+        "pct": 57.1,
         "types": [
           "object"
         ],
@@ -898,8 +942,8 @@
         ]
       },
       "Level_08": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 318,
+        "pct": 53.7,
         "types": [
           "object"
         ],
@@ -909,8 +953,8 @@
         ]
       },
       "Level_09": {
-        "count": 179,
-        "pct": 40.7,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
@@ -920,8 +964,8 @@
         ]
       },
       "Level_10": {
-        "count": 223,
-        "pct": 50.7,
+        "count": 363,
+        "pct": 61.3,
         "types": [
           "object"
         ],
@@ -931,19 +975,19 @@
         ]
       },
       "Level_100": {
-        "count": 211,
-        "pct": 48.0,
+        "count": 332,
+        "pct": 56.1,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"BOOST_POISON_INDIRECT\": 3}",
+          "{\"BOOST_POISON_INDIRECT\": 2}",
           "{\"BOOST_POISON_INDIRECT\": 3}"
         ]
       },
       "Level_101": {
-        "count": 163,
-        "pct": 37.0,
+        "count": 282,
+        "pct": 47.6,
         "types": [
           "object"
         ],
@@ -953,8 +997,8 @@
         ]
       },
       "Level_102": {
-        "count": 138,
-        "pct": 31.4,
+        "count": 257,
+        "pct": 43.4,
         "types": [
           "object"
         ],
@@ -964,8 +1008,8 @@
         ]
       },
       "Level_103": {
-        "count": 154,
-        "pct": 35.0,
+        "count": 273,
+        "pct": 46.1,
         "types": [
           "object"
         ],
@@ -975,8 +1019,8 @@
         ]
       },
       "Level_104": {
-        "count": 135,
-        "pct": 30.7,
+        "count": 254,
+        "pct": 42.9,
         "types": [
           "object"
         ],
@@ -986,19 +1030,19 @@
         ]
       },
       "Level_105": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 275,
+        "pct": 46.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MAX_HEALTH\": 1}",
-          "{\"MAX_HEALTH\": 2}"
+          "{\"BOOST_POISON_INDIRECT\": 2}",
+          "{\"MAX_HEALTH\": 1}"
         ]
       },
       "Level_106": {
-        "count": 154,
-        "pct": 35.0,
+        "count": 273,
+        "pct": 46.1,
         "types": [
           "object"
         ],
@@ -1008,8 +1052,8 @@
         ]
       },
       "Level_107": {
-        "count": 136,
-        "pct": 30.9,
+        "count": 255,
+        "pct": 43.1,
         "types": [
           "object"
         ],
@@ -1019,8 +1063,8 @@
         ]
       },
       "Level_108": {
-        "count": 153,
-        "pct": 34.8,
+        "count": 272,
+        "pct": 45.9,
         "types": [
           "object"
         ],
@@ -1030,8 +1074,8 @@
         ]
       },
       "Level_109": {
-        "count": 154,
-        "pct": 35.0,
+        "count": 273,
+        "pct": 46.1,
         "types": [
           "object"
         ],
@@ -1041,8 +1085,8 @@
         ]
       },
       "Level_11": {
-        "count": 174,
-        "pct": 39.5,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
@@ -1052,19 +1096,19 @@
         ]
       },
       "Level_110": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 275,
+        "pct": 46.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MAX_HEALTH\": 2}",
+          "{\"BOOST_POISON_INDIRECT\": 2}",
           "{\"MAX_HEALTH\": 2}"
         ]
       },
       "Level_111": {
-        "count": 136,
-        "pct": 30.9,
+        "count": 255,
+        "pct": 43.1,
         "types": [
           "object"
         ],
@@ -1074,8 +1118,8 @@
         ]
       },
       "Level_112": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 274,
+        "pct": 46.3,
         "types": [
           "object"
         ],
@@ -1085,8 +1129,8 @@
         ]
       },
       "Level_113": {
-        "count": 154,
-        "pct": 35.0,
+        "count": 273,
+        "pct": 46.1,
         "types": [
           "object"
         ],
@@ -1096,8 +1140,8 @@
         ]
       },
       "Level_114": {
-        "count": 135,
-        "pct": 30.7,
+        "count": 254,
+        "pct": 42.9,
         "types": [
           "object"
         ],
@@ -1107,19 +1151,19 @@
         ]
       },
       "Level_115": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 275,
+        "pct": 46.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MAX_HEALTH\": 1}",
-          "{\"MAX_HEALTH\": 2}"
+          "{\"BOOST_POISON_INDIRECT\": 2}",
+          "{\"MAX_HEALTH\": 1}"
         ]
       },
       "Level_116": {
-        "count": 137,
-        "pct": 31.1,
+        "count": 256,
+        "pct": 43.2,
         "types": [
           "object"
         ],
@@ -1129,8 +1173,8 @@
         ]
       },
       "Level_117": {
-        "count": 153,
-        "pct": 34.8,
+        "count": 272,
+        "pct": 45.9,
         "types": [
           "object"
         ],
@@ -1140,8 +1184,8 @@
         ]
       },
       "Level_118": {
-        "count": 153,
-        "pct": 34.8,
+        "count": 272,
+        "pct": 45.9,
         "types": [
           "object"
         ],
@@ -1151,8 +1195,8 @@
         ]
       },
       "Level_119": {
-        "count": 137,
-        "pct": 31.1,
+        "count": 256,
+        "pct": 43.2,
         "types": [
           "object"
         ],
@@ -1162,8 +1206,8 @@
         ]
       },
       "Level_12": {
-        "count": 201,
-        "pct": 45.7,
+        "count": 341,
+        "pct": 57.6,
         "types": [
           "object"
         ],
@@ -1173,19 +1217,19 @@
         ]
       },
       "Level_120": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 275,
+        "pct": 46.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MAX_HEALTH\": 2}",
+          "{\"BOOST_POISON_INDIRECT\": 2}",
           "{\"MAX_HEALTH\": 2}"
         ]
       },
       "Level_121": {
-        "count": 136,
-        "pct": 30.9,
+        "count": 255,
+        "pct": 43.1,
         "types": [
           "object"
         ],
@@ -1195,8 +1239,8 @@
         ]
       },
       "Level_122": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 274,
+        "pct": 46.3,
         "types": [
           "object"
         ],
@@ -1206,8 +1250,8 @@
         ]
       },
       "Level_123": {
-        "count": 137,
-        "pct": 31.1,
+        "count": 256,
+        "pct": 43.2,
         "types": [
           "object"
         ],
@@ -1217,8 +1261,8 @@
         ]
       },
       "Level_124": {
-        "count": 152,
-        "pct": 34.5,
+        "count": 271,
+        "pct": 45.8,
         "types": [
           "object"
         ],
@@ -1228,19 +1272,19 @@
         ]
       },
       "Level_125": {
-        "count": 155,
-        "pct": 35.2,
+        "count": 275,
+        "pct": 46.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MAX_HEALTH\": 1}",
-          "{\"MAX_HEALTH\": 2}"
+          "{\"BOOST_POISON_INDIRECT\": 2}",
+          "{\"MAX_HEALTH\": 1}"
         ]
       },
       "Level_126": {
-        "count": 105,
-        "pct": 23.9,
+        "count": 224,
+        "pct": 37.8,
         "types": [
           "object"
         ],
@@ -1250,8 +1294,8 @@
         ]
       },
       "Level_127": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
@@ -1261,8 +1305,8 @@
         ]
       },
       "Level_128": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
@@ -1272,8 +1316,8 @@
         ]
       },
       "Level_129": {
-        "count": 105,
-        "pct": 23.9,
+        "count": 224,
+        "pct": 37.8,
         "types": [
           "object"
         ],
@@ -1283,8 +1327,8 @@
         ]
       },
       "Level_13": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
@@ -1294,8 +1338,8 @@
         ]
       },
       "Level_130": {
-        "count": 123,
-        "pct": 28.0,
+        "count": 242,
+        "pct": 40.9,
         "types": [
           "object"
         ],
@@ -1305,8 +1349,8 @@
         ]
       },
       "Level_131": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
@@ -1316,8 +1360,8 @@
         ]
       },
       "Level_132": {
-        "count": 106,
-        "pct": 24.1,
+        "count": 225,
+        "pct": 38.0,
         "types": [
           "object"
         ],
@@ -1327,8 +1371,8 @@
         ]
       },
       "Level_133": {
-        "count": 122,
-        "pct": 27.7,
+        "count": 241,
+        "pct": 40.7,
         "types": [
           "object"
         ],
@@ -1338,8 +1382,8 @@
         ]
       },
       "Level_134": {
-        "count": 120,
-        "pct": 27.3,
+        "count": 239,
+        "pct": 40.4,
         "types": [
           "object"
         ],
@@ -1349,8 +1393,8 @@
         ]
       },
       "Level_135": {
-        "count": 123,
-        "pct": 28.0,
+        "count": 242,
+        "pct": 40.9,
         "types": [
           "object"
         ],
@@ -1360,8 +1404,8 @@
         ]
       },
       "Level_136": {
-        "count": 105,
-        "pct": 23.9,
+        "count": 224,
+        "pct": 37.8,
         "types": [
           "object"
         ],
@@ -1371,8 +1415,8 @@
         ]
       },
       "Level_137": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
@@ -1382,8 +1426,8 @@
         ]
       },
       "Level_138": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
@@ -1393,8 +1437,8 @@
         ]
       },
       "Level_139": {
-        "count": 105,
-        "pct": 23.9,
+        "count": 224,
+        "pct": 37.8,
         "types": [
           "object"
         ],
@@ -1404,8 +1448,8 @@
         ]
       },
       "Level_14": {
-        "count": 193,
-        "pct": 43.9,
+        "count": 333,
+        "pct": 56.2,
         "types": [
           "object"
         ],
@@ -1415,8 +1459,8 @@
         ]
       },
       "Level_140": {
-        "count": 123,
-        "pct": 28.0,
+        "count": 242,
+        "pct": 40.9,
         "types": [
           "object"
         ],
@@ -1426,8 +1470,8 @@
         ]
       },
       "Level_141": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
@@ -1437,8 +1481,8 @@
         ]
       },
       "Level_142": {
-        "count": 123,
-        "pct": 28.0,
+        "count": 242,
+        "pct": 40.9,
         "types": [
           "object"
         ],
@@ -1448,8 +1492,8 @@
         ]
       },
       "Level_143": {
-        "count": 122,
-        "pct": 27.7,
+        "count": 241,
+        "pct": 40.7,
         "types": [
           "object"
         ],
@@ -1459,8 +1503,8 @@
         ]
       },
       "Level_144": {
-        "count": 103,
-        "pct": 23.4,
+        "count": 222,
+        "pct": 37.5,
         "types": [
           "object"
         ],
@@ -1470,8 +1514,8 @@
         ]
       },
       "Level_145": {
-        "count": 123,
-        "pct": 28.0,
+        "count": 242,
+        "pct": 40.9,
         "types": [
           "object"
         ],
@@ -1481,8 +1525,8 @@
         ]
       },
       "Level_146": {
-        "count": 105,
-        "pct": 23.9,
+        "count": 224,
+        "pct": 37.8,
         "types": [
           "object"
         ],
@@ -1492,8 +1536,8 @@
         ]
       },
       "Level_147": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
@@ -1503,8 +1547,8 @@
         ]
       },
       "Level_148": {
-        "count": 121,
-        "pct": 27.5,
+        "count": 240,
+        "pct": 40.5,
         "types": [
           "object"
         ],
@@ -1514,8 +1558,8 @@
         ]
       },
       "Level_149": {
-        "count": 105,
-        "pct": 23.9,
+        "count": 224,
+        "pct": 37.8,
         "types": [
           "object"
         ],
@@ -1525,8 +1569,8 @@
         ]
       },
       "Level_15": {
-        "count": 217,
-        "pct": 49.3,
+        "count": 358,
+        "pct": 60.5,
         "types": [
           "object"
         ],
@@ -1536,8 +1580,8 @@
         ]
       },
       "Level_150": {
-        "count": 123,
-        "pct": 28.0,
+        "count": 242,
+        "pct": 40.9,
         "types": [
           "object"
         ],
@@ -1547,107 +1591,107 @@
         ]
       },
       "Level_151": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"BOOST_SKILL_HAMMER\": 1}",
-          "{\"BOOST_SKILL_UNARMED\": 1}"
-        ]
-      },
-      "Level_152": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
-        ]
-      },
-      "Level_153": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
-        ]
-      },
-      "Level_154": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
-        ]
-      },
-      "Level_155": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_152": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_153": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_154": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_155": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_156": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_157": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_158": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_159": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_16": {
-        "count": 177,
-        "pct": 40.2,
+        "count": 317,
+        "pct": 53.5,
         "types": [
           "object"
         ],
@@ -1657,118 +1701,118 @@
         ]
       },
       "Level_160": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_161": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"BOOST_SKILL_HAMMER\": 1}",
-          "{\"BOOST_SKILL_UNARMED\": 1}"
-        ]
-      },
-      "Level_162": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
-        ]
-      },
-      "Level_163": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
-        ]
-      },
-      "Level_164": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
-        ]
-      },
-      "Level_165": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_162": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_163": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_164": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_165": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_166": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_167": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_168": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_169": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_17": {
-        "count": 179,
-        "pct": 40.7,
+        "count": 320,
+        "pct": 54.1,
         "types": [
           "object"
         ],
@@ -1778,118 +1822,118 @@
         ]
       },
       "Level_170": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_171": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"BOOST_SKILL_HAMMER\": 1}",
-          "{\"BOOST_SKILL_UNARMED\": 1}"
-        ]
-      },
-      "Level_172": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
-        ]
-      },
-      "Level_173": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
-        ]
-      },
-      "Level_174": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
-        ]
-      },
-      "Level_175": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_172": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_173": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_174": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_175": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_176": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_177": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_178": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_179": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_18": {
-        "count": 183,
-        "pct": 41.6,
+        "count": 323,
+        "pct": 54.6,
         "types": [
           "object"
         ],
@@ -1899,118 +1943,118 @@
         ]
       },
       "Level_180": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_181": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"BOOST_SKILL_HAMMER\": 1}",
-          "{\"BOOST_SKILL_UNARMED\": 1}"
-        ]
-      },
-      "Level_182": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
-        ]
-      },
-      "Level_183": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
-        ]
-      },
-      "Level_184": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
-        ]
-      },
-      "Level_185": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_182": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_183": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_184": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_185": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_186": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_187": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_188": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_189": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_19": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
@@ -2020,118 +2064,118 @@
         ]
       },
       "Level_190": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_191": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"BOOST_SKILL_HAMMER\": 1}",
-          "{\"BOOST_SKILL_UNARMED\": 1}"
-        ]
-      },
-      "Level_192": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
-        ]
-      },
-      "Level_193": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
-        ]
-      },
-      "Level_194": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
-        ]
-      },
-      "Level_195": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_192": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_193": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_194": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_195": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_196": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_197": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_198": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_199": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_20": {
-        "count": 225,
-        "pct": 51.1,
+        "count": 365,
+        "pct": 61.7,
         "types": [
           "object"
         ],
@@ -2141,118 +2185,118 @@
         ]
       },
       "Level_200": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_201": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"BOOST_SKILL_HAMMER\": 1}",
-          "{\"BOOST_SKILL_UNARMED\": 1}"
-        ]
-      },
-      "Level_202": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
-        ]
-      },
-      "Level_203": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
-        ]
-      },
-      "Level_204": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
-        ]
-      },
-      "Level_205": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_202": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_203": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_204": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_205": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_206": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_207": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_208": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_209": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_21": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
@@ -2262,118 +2306,118 @@
         ]
       },
       "Level_210": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_211": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"BOOST_SKILL_HAMMER\": 1}",
-          "{\"BOOST_SKILL_UNARMED\": 1}"
-        ]
-      },
-      "Level_212": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
-        ]
-      },
-      "Level_213": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
-        ]
-      },
-      "Level_214": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
-        ]
-      },
-      "Level_215": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_212": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_213": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_214": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_215": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_216": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_217": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_218": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_219": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_22": {
-        "count": 177,
-        "pct": 40.2,
+        "count": 317,
+        "pct": 53.5,
         "types": [
           "object"
         ],
@@ -2383,118 +2427,118 @@
         ]
       },
       "Level_220": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_221": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"BOOST_SKILL_HAMMER\": 1}",
-          "{\"BOOST_SKILL_UNARMED\": 1}"
-        ]
-      },
-      "Level_222": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
-        ]
-      },
-      "Level_223": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
-        ]
-      },
-      "Level_224": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
-        ]
-      },
-      "Level_225": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_222": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_223": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_224": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_225": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_226": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_227": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_228": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_229": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_23": {
-        "count": 191,
-        "pct": 43.4,
+        "count": 332,
+        "pct": 56.1,
         "types": [
           "object"
         ],
@@ -2504,118 +2548,118 @@
         ]
       },
       "Level_230": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_231": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"BOOST_SKILL_HAMMER\": 1}",
-          "{\"BOOST_SKILL_UNARMED\": 1}"
-        ]
-      },
-      "Level_232": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
-        ]
-      },
-      "Level_233": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
-        ]
-      },
-      "Level_234": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
-        ]
-      },
-      "Level_235": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_232": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_233": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_234": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_235": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_236": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_237": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_238": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_239": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_24": {
-        "count": 183,
-        "pct": 41.6,
+        "count": 323,
+        "pct": 54.6,
         "types": [
           "object"
         ],
@@ -2625,118 +2669,118 @@
         ]
       },
       "Level_240": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_241": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"BOOST_SKILL_HAMMER\": 1}",
-          "{\"BOOST_SKILL_UNARMED\": 1}"
-        ]
-      },
-      "Level_242": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
-        ]
-      },
-      "Level_243": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
-        ]
-      },
-      "Level_244": {
-        "count": 18,
-        "pct": 4.1,
-        "types": [
-          "object"
-        ],
-        "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
-        ]
-      },
-      "Level_245": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_242": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_243": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_244": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
+        ]
+      },
+      "Level_245": {
+        "count": 133,
+        "pct": 22.5,
+        "types": [
+          "object"
+        ],
+        "samples": [
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_246": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_247": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.002}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_248": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}",
-          "{\"MOD_UNIVERSAL_DIRECT\": 0.001}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_249": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MOD_SKILL_HAMMER\": 0.01}",
-          "{\"MOD_SKILL_UNARMED\": 0.01}"
+          "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_25": {
-        "count": 218,
-        "pct": 49.5,
+        "count": 359,
+        "pct": 60.6,
         "types": [
           "object"
         ],
@@ -2746,19 +2790,19 @@
         ]
       },
       "Level_250": {
-        "count": 18,
-        "pct": 4.1,
+        "count": 133,
+        "pct": 22.5,
         "types": [
           "object"
         ],
         "samples": [
           "{\"BOOST_UNIVERSAL_DIRECT\": 1}",
-          "{\"BOOST_UNIVERSAL_DIRECT\": 1}"
+          "{\"MOD_UNIVERSAL_DIRECT\": 0.005}"
         ]
       },
       "Level_26": {
-        "count": 176,
-        "pct": 40.0,
+        "count": 312,
+        "pct": 52.7,
         "types": [
           "object"
         ],
@@ -2768,8 +2812,8 @@
         ]
       },
       "Level_27": {
-        "count": 198,
-        "pct": 45.0,
+        "count": 335,
+        "pct": 56.6,
         "types": [
           "object"
         ],
@@ -2779,8 +2823,8 @@
         ]
       },
       "Level_28": {
-        "count": 180,
-        "pct": 40.9,
+        "count": 316,
+        "pct": 53.4,
         "types": [
           "object"
         ],
@@ -2790,8 +2834,8 @@
         ]
       },
       "Level_29": {
-        "count": 176,
-        "pct": 40.0,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
@@ -2801,8 +2845,8 @@
         ]
       },
       "Level_30": {
-        "count": 225,
-        "pct": 51.1,
+        "count": 361,
+        "pct": 61.0,
         "types": [
           "object"
         ],
@@ -2812,8 +2856,8 @@
         ]
       },
       "Level_31": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
@@ -2823,8 +2867,8 @@
         ]
       },
       "Level_32": {
-        "count": 180,
-        "pct": 40.9,
+        "count": 316,
+        "pct": 53.4,
         "types": [
           "object"
         ],
@@ -2834,8 +2878,8 @@
         ]
       },
       "Level_33": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
@@ -2845,8 +2889,8 @@
         ]
       },
       "Level_34": {
-        "count": 177,
-        "pct": 40.2,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
@@ -2856,8 +2900,8 @@
         ]
       },
       "Level_35": {
-        "count": 221,
-        "pct": 50.2,
+        "count": 358,
+        "pct": 60.5,
         "types": [
           "object"
         ],
@@ -2867,8 +2911,8 @@
         ]
       },
       "Level_36": {
-        "count": 185,
-        "pct": 42.0,
+        "count": 321,
+        "pct": 54.2,
         "types": [
           "object"
         ],
@@ -2878,8 +2922,8 @@
         ]
       },
       "Level_37": {
-        "count": 197,
-        "pct": 44.8,
+        "count": 334,
+        "pct": 56.4,
         "types": [
           "object"
         ],
@@ -2889,8 +2933,8 @@
         ]
       },
       "Level_38": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 314,
+        "pct": 53.0,
         "types": [
           "object"
         ],
@@ -2900,8 +2944,8 @@
         ]
       },
       "Level_39": {
-        "count": 179,
-        "pct": 40.7,
+        "count": 316,
+        "pct": 53.4,
         "types": [
           "object"
         ],
@@ -2911,8 +2955,8 @@
         ]
       },
       "Level_40": {
-        "count": 226,
-        "pct": 51.4,
+        "count": 362,
+        "pct": 61.1,
         "types": [
           "object"
         ],
@@ -2922,8 +2966,8 @@
         ]
       },
       "Level_41": {
-        "count": 181,
-        "pct": 41.1,
+        "count": 318,
+        "pct": 53.7,
         "types": [
           "object"
         ],
@@ -2933,8 +2977,8 @@
         ]
       },
       "Level_42": {
-        "count": 204,
-        "pct": 46.4,
+        "count": 340,
+        "pct": 57.4,
         "types": [
           "object"
         ],
@@ -2944,8 +2988,8 @@
         ]
       },
       "Level_43": {
-        "count": 179,
-        "pct": 40.7,
+        "count": 316,
+        "pct": 53.4,
         "types": [
           "object"
         ],
@@ -2955,8 +2999,8 @@
         ]
       },
       "Level_44": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 314,
+        "pct": 53.0,
         "types": [
           "object"
         ],
@@ -2966,8 +3010,8 @@
         ]
       },
       "Level_45": {
-        "count": 220,
-        "pct": 50.0,
+        "count": 357,
+        "pct": 60.3,
         "types": [
           "object"
         ],
@@ -2977,8 +3021,8 @@
         ]
       },
       "Level_46": {
-        "count": 175,
-        "pct": 39.8,
+        "count": 311,
+        "pct": 52.5,
         "types": [
           "object"
         ],
@@ -2988,8 +3032,8 @@
         ]
       },
       "Level_47": {
-        "count": 198,
-        "pct": 45.0,
+        "count": 335,
+        "pct": 56.6,
         "types": [
           "object"
         ],
@@ -2999,8 +3043,8 @@
         ]
       },
       "Level_48": {
-        "count": 185,
-        "pct": 42.0,
+        "count": 321,
+        "pct": 54.2,
         "types": [
           "object"
         ],
@@ -3010,8 +3054,8 @@
         ]
       },
       "Level_49": {
-        "count": 182,
-        "pct": 41.4,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
@@ -3021,19 +3065,19 @@
         ]
       },
       "Level_50": {
-        "count": 228,
-        "pct": 51.8,
+        "count": 365,
+        "pct": 61.7,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"MAX_HEALTH\": 5, \"NUM_INVENTORY_FOLDERS\": 1}",
-          "{\"BOOST_POISON_INDIRECT\": 2}"
+          "{\"BOOST_POISON_INDIRECT\": 1}",
+          "{\"MAX_HEALTH\": 5, \"NUM_INVENTORY_FOLDERS\": 1}"
         ]
       },
       "Level_51": {
-        "count": 199,
-        "pct": 45.2,
+        "count": 320,
+        "pct": 54.1,
         "types": [
           "object"
         ],
@@ -3043,8 +3087,8 @@
         ]
       },
       "Level_52": {
-        "count": 176,
-        "pct": 40.0,
+        "count": 296,
+        "pct": 50.0,
         "types": [
           "object"
         ],
@@ -3054,8 +3098,8 @@
         ]
       },
       "Level_53": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
@@ -3065,8 +3109,8 @@
         ]
       },
       "Level_54": {
-        "count": 184,
-        "pct": 41.8,
+        "count": 304,
+        "pct": 51.4,
         "types": [
           "object"
         ],
@@ -3076,19 +3120,19 @@
         ]
       },
       "Level_55": {
-        "count": 217,
-        "pct": 49.3,
+        "count": 339,
+        "pct": 57.3,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"BOOST_POISON_INDIRECT\": 3}",
+          "{\"BOOST_POISON_INDIRECT\": 1}",
           "{\"BOOST_POISON_INDIRECT\": 3}"
         ]
       },
       "Level_56": {
-        "count": 196,
-        "pct": 44.5,
+        "count": 316,
+        "pct": 53.4,
         "types": [
           "object"
         ],
@@ -3098,8 +3142,8 @@
         ]
       },
       "Level_57": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 298,
+        "pct": 50.3,
         "types": [
           "object"
         ],
@@ -3109,8 +3153,8 @@
         ]
       },
       "Level_58": {
-        "count": 193,
-        "pct": 43.9,
+        "count": 312,
+        "pct": 52.7,
         "types": [
           "object"
         ],
@@ -3120,8 +3164,8 @@
         ]
       },
       "Level_59": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 314,
+        "pct": 53.0,
         "types": [
           "object"
         ],
@@ -3131,19 +3175,19 @@
         ]
       },
       "Level_60": {
-        "count": 217,
-        "pct": 49.3,
+        "count": 337,
+        "pct": 56.9,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"BOOST_POISON_INDIRECT\": 3}",
+          "{\"BOOST_POISON_INDIRECT\": 1}",
           "{\"BOOST_POISON_INDIRECT\": 3}"
         ]
       },
       "Level_61": {
-        "count": 181,
-        "pct": 41.1,
+        "count": 301,
+        "pct": 50.8,
         "types": [
           "object"
         ],
@@ -3153,8 +3197,8 @@
         ]
       },
       "Level_62": {
-        "count": 192,
-        "pct": 43.6,
+        "count": 311,
+        "pct": 52.5,
         "types": [
           "object"
         ],
@@ -3164,8 +3208,8 @@
         ]
       },
       "Level_63": {
-        "count": 193,
-        "pct": 43.9,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
@@ -3175,8 +3219,8 @@
         ]
       },
       "Level_64": {
-        "count": 180,
-        "pct": 40.9,
+        "count": 299,
+        "pct": 50.5,
         "types": [
           "object"
         ],
@@ -3186,19 +3230,19 @@
         ]
       },
       "Level_65": {
-        "count": 214,
-        "pct": 48.6,
+        "count": 335,
+        "pct": 56.6,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"BOOST_POISON_INDIRECT\": 3}",
+          "{\"BOOST_POISON_INDIRECT\": 1}",
           "{\"BOOST_POISON_INDIRECT\": 3}"
         ]
       },
       "Level_66": {
-        "count": 184,
-        "pct": 41.8,
+        "count": 303,
+        "pct": 51.2,
         "types": [
           "object"
         ],
@@ -3208,8 +3252,8 @@
         ]
       },
       "Level_67": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 314,
+        "pct": 53.0,
         "types": [
           "object"
         ],
@@ -3219,8 +3263,8 @@
         ]
       },
       "Level_68": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
@@ -3230,8 +3274,8 @@
         ]
       },
       "Level_69": {
-        "count": 179,
-        "pct": 40.7,
+        "count": 299,
+        "pct": 50.5,
         "types": [
           "object"
         ],
@@ -3241,19 +3285,19 @@
         ]
       },
       "Level_70": {
-        "count": 216,
-        "pct": 49.1,
+        "count": 336,
+        "pct": 56.8,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"BOOST_POISON_INDIRECT\": 3}",
+          "{\"BOOST_POISON_INDIRECT\": 1}",
           "{\"BOOST_POISON_INDIRECT\": 3}"
         ]
       },
       "Level_71": {
-        "count": 180,
-        "pct": 40.9,
+        "count": 300,
+        "pct": 50.7,
         "types": [
           "object"
         ],
@@ -3263,8 +3307,8 @@
         ]
       },
       "Level_72": {
-        "count": 200,
-        "pct": 45.5,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
@@ -3274,8 +3318,8 @@
         ]
       },
       "Level_73": {
-        "count": 177,
-        "pct": 40.2,
+        "count": 297,
+        "pct": 50.2,
         "types": [
           "object"
         ],
@@ -3285,8 +3329,8 @@
         ]
       },
       "Level_74": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
@@ -3296,19 +3340,19 @@
         ]
       },
       "Level_75": {
-        "count": 216,
-        "pct": 49.1,
+        "count": 337,
+        "pct": 56.9,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"BOOST_POISON_INDIRECT\": 3}",
+          "{\"BOOST_POISON_INDIRECT\": 1}",
           "{\"BOOST_POISON_INDIRECT\": 3}"
         ]
       },
       "Level_76": {
-        "count": 176,
-        "pct": 40.0,
+        "count": 295,
+        "pct": 49.8,
         "types": [
           "object"
         ],
@@ -3318,8 +3362,8 @@
         ]
       },
       "Level_77": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 314,
+        "pct": 53.0,
         "types": [
           "object"
         ],
@@ -3329,8 +3373,8 @@
         ]
       },
       "Level_78": {
-        "count": 200,
-        "pct": 45.5,
+        "count": 319,
+        "pct": 53.9,
         "types": [
           "object"
         ],
@@ -3340,8 +3384,8 @@
         ]
       },
       "Level_79": {
-        "count": 177,
-        "pct": 40.2,
+        "count": 297,
+        "pct": 50.2,
         "types": [
           "object"
         ],
@@ -3351,19 +3395,19 @@
         ]
       },
       "Level_80": {
-        "count": 214,
-        "pct": 48.6,
+        "count": 335,
+        "pct": 56.6,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"BOOST_POISON_INDIRECT\": 3}",
+          "{\"BOOST_POISON_INDIRECT\": 1}",
           "{\"BOOST_POISON_INDIRECT\": 3}"
         ]
       },
       "Level_81": {
-        "count": 197,
-        "pct": 44.8,
+        "count": 317,
+        "pct": 53.5,
         "types": [
           "object"
         ],
@@ -3373,8 +3417,8 @@
         ]
       },
       "Level_82": {
-        "count": 175,
-        "pct": 39.8,
+        "count": 294,
+        "pct": 49.7,
         "types": [
           "object"
         ],
@@ -3384,8 +3428,8 @@
         ]
       },
       "Level_83": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 314,
+        "pct": 53.0,
         "types": [
           "object"
         ],
@@ -3395,8 +3439,8 @@
         ]
       },
       "Level_84": {
-        "count": 201,
-        "pct": 45.7,
+        "count": 320,
+        "pct": 54.1,
         "types": [
           "object"
         ],
@@ -3406,19 +3450,19 @@
         ]
       },
       "Level_85": {
-        "count": 212,
-        "pct": 48.2,
+        "count": 333,
+        "pct": 56.2,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"BOOST_POISON_INDIRECT\": 3}",
+          "{\"BOOST_POISON_INDIRECT\": 1}",
           "{\"BOOST_POISON_INDIRECT\": 3}"
         ]
       },
       "Level_86": {
-        "count": 176,
-        "pct": 40.0,
+        "count": 295,
+        "pct": 49.8,
         "types": [
           "object"
         ],
@@ -3428,8 +3472,8 @@
         ]
       },
       "Level_87": {
-        "count": 195,
-        "pct": 44.3,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
@@ -3439,8 +3483,8 @@
         ]
       },
       "Level_88": {
-        "count": 196,
-        "pct": 44.5,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
@@ -3450,8 +3494,8 @@
         ]
       },
       "Level_89": {
-        "count": 178,
-        "pct": 40.5,
+        "count": 298,
+        "pct": 50.3,
         "types": [
           "object"
         ],
@@ -3461,19 +3505,19 @@
         ]
       },
       "Level_90": {
-        "count": 212,
-        "pct": 48.2,
+        "count": 333,
+        "pct": 56.2,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"BOOST_POISON_INDIRECT\": 3}",
+          "{\"BOOST_POISON_INDIRECT\": 2}",
           "{\"BOOST_POISON_INDIRECT\": 3}"
         ]
       },
       "Level_91": {
-        "count": 197,
-        "pct": 44.8,
+        "count": 317,
+        "pct": 53.5,
         "types": [
           "object"
         ],
@@ -3483,8 +3527,8 @@
         ]
       },
       "Level_92": {
-        "count": 191,
-        "pct": 43.4,
+        "count": 310,
+        "pct": 52.4,
         "types": [
           "object"
         ],
@@ -3494,8 +3538,8 @@
         ]
       },
       "Level_93": {
-        "count": 193,
-        "pct": 43.9,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
@@ -3505,8 +3549,8 @@
         ]
       },
       "Level_94": {
-        "count": 175,
-        "pct": 39.8,
+        "count": 294,
+        "pct": 49.7,
         "types": [
           "object"
         ],
@@ -3516,19 +3560,19 @@
         ]
       },
       "Level_95": {
-        "count": 211,
-        "pct": 48.0,
+        "count": 332,
+        "pct": 56.1,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"BOOST_POISON_INDIRECT\": 3}",
+          "{\"BOOST_POISON_INDIRECT\": 2}",
           "{\"BOOST_POISON_INDIRECT\": 3}"
         ]
       },
       "Level_96": {
-        "count": 182,
-        "pct": 41.4,
+        "count": 301,
+        "pct": 50.8,
         "types": [
           "object"
         ],
@@ -3538,8 +3582,8 @@
         ]
       },
       "Level_97": {
-        "count": 195,
-        "pct": 44.3,
+        "count": 315,
+        "pct": 53.2,
         "types": [
           "object"
         ],
@@ -3549,8 +3593,8 @@
         ]
       },
       "Level_98": {
-        "count": 194,
-        "pct": 44.1,
+        "count": 313,
+        "pct": 52.9,
         "types": [
           "object"
         ],
@@ -3560,8 +3604,8 @@
         ]
       },
       "Level_99": {
-        "count": 177,
-        "pct": 40.2,
+        "count": 297,
+        "pct": 50.2,
         "types": [
           "object"
         ],
@@ -3573,11 +3617,11 @@
     }
   },
   "ai.json": {
-    "total_entries": 441,
+    "total_entries": 466,
     "structure": "map",
     "fields": {
       "Abilities": {
-        "count": 441,
+        "count": 466,
         "pct": 100.0,
         "types": [
           "object"
@@ -3588,8 +3632,8 @@
         ]
       },
       "Comment": {
-        "count": 40,
-        "pct": 9.1,
+        "count": 47,
+        "pct": 10.1,
         "types": [
           "string"
         ],
@@ -3600,7 +3644,7 @@
       },
       "Description": {
         "count": 6,
-        "pct": 1.4,
+        "pct": 1.3,
         "types": [
           "string"
         ],
@@ -3611,7 +3655,7 @@
       },
       "FlyOffset": {
         "count": 2,
-        "pct": 0.5,
+        "pct": 0.4,
         "types": [
           "integer"
         ],
@@ -3621,8 +3665,8 @@
         ]
       },
       "Flying": {
-        "count": 51,
-        "pct": 11.6,
+        "count": 57,
+        "pct": 12.2,
         "types": [
           "boolean"
         ],
@@ -3633,7 +3677,7 @@
       },
       "MinDelayBetweenAbilities": {
         "count": 26,
-        "pct": 5.9,
+        "pct": 5.6,
         "types": [
           "integer",
           "number"
@@ -3644,14 +3688,25 @@
         ]
       },
       "MobilityType": {
-        "count": 55,
-        "pct": 12.5,
+        "count": 57,
+        "pct": 12.2,
         "types": [
           "string"
         ],
         "samples": [
           "Immobile",
           "Immobile"
+        ]
+      },
+      "PursuitDistanceToTarget": {
+        "count": 2,
+        "pct": 0.4,
+        "types": [
+          "integer"
+        ],
+        "samples": [
+          3,
+          5
         ]
       },
       "ServerDriven": {
@@ -3664,9 +3719,19 @@
           true
         ]
       },
+      "SkirmishRange": {
+        "count": 1,
+        "pct": 0.2,
+        "types": [
+          "integer"
+        ],
+        "samples": [
+          10
+        ]
+      },
       "Strategy": {
-        "count": 299,
-        "pct": 67.8,
+        "count": 319,
+        "pct": 68.5,
         "types": [
           "string"
         ],
@@ -3676,8 +3741,8 @@
         ]
       },
       "Swimming": {
-        "count": 83,
-        "pct": 18.8,
+        "count": 94,
+        "pct": 20.2,
         "types": [
           "boolean"
         ],
@@ -3688,7 +3753,7 @@
       },
       "UncontrolledPet": {
         "count": 25,
-        "pct": 5.7,
+        "pct": 5.4,
         "types": [
           "boolean"
         ],
@@ -3699,7 +3764,7 @@
       },
       "UseAbilitiesWithoutEnemyTarget": {
         "count": 3,
-        "pct": 0.7,
+        "pct": 0.6,
         "types": [
           "boolean"
         ],
@@ -3751,12 +3816,12 @@
     }
   },
   "attributes.json": {
-    "total_entries": 2121,
+    "total_entries": 2234,
     "structure": "map",
     "fields": {
       "DefaultValue": {
-        "count": 1460,
-        "pct": 68.8,
+        "count": 1519,
+        "pct": 68.0,
         "types": [
           "integer",
           "number"
@@ -3767,7 +3832,7 @@
         ]
       },
       "DisplayRule": {
-        "count": 2121,
+        "count": 2234,
         "pct": 100.0,
         "types": [
           "string"
@@ -3778,7 +3843,7 @@
         ]
       },
       "DisplayType": {
-        "count": 2121,
+        "count": 2234,
         "pct": 100.0,
         "types": [
           "string"
@@ -3789,8 +3854,8 @@
         ]
       },
       "IconIds": {
-        "count": 1857,
-        "pct": 87.6,
+        "count": 1955,
+        "pct": 87.5,
         "types": [
           "array<integer>"
         ],
@@ -3811,8 +3876,8 @@
         ]
       },
       "Label": {
-        "count": 1914,
-        "pct": 90.2,
+        "count": 2011,
+        "pct": 90.0,
         "types": [
           "string"
         ],
@@ -3822,8 +3887,8 @@
         ]
       },
       "Tooltip": {
-        "count": 45,
-        "pct": 2.1,
+        "count": 52,
+        "pct": 2.3,
         "types": [
           "string"
         ],
@@ -3840,13 +3905,14 @@
     "fields": {}
   },
   "effects.json": {
-    "total_entries": 23056,
+    "total_entries": 23471,
     "structure": "map",
     "fields": {
       "AbilityKeywords": {
-        "count": 18749,
-        "pct": 81.3,
+        "count": 18771,
+        "pct": 80.0,
         "types": [
+          "array<empty>",
           "array<string>"
         ],
         "samples": [
@@ -3855,7 +3921,7 @@
         ]
       },
       "Desc": {
-        "count": 23056,
+        "count": 23471,
         "pct": 100.0,
         "types": [
           "string"
@@ -3866,7 +3932,7 @@
         ]
       },
       "DisplayMode": {
-        "count": 23056,
+        "count": 23471,
         "pct": 100.0,
         "types": [
           "string"
@@ -3877,8 +3943,8 @@
         ]
       },
       "Duration": {
-        "count": 22974,
-        "pct": 99.6,
+        "count": 23354,
+        "pct": 99.5,
         "types": [
           "integer",
           "string"
@@ -3889,7 +3955,7 @@
         ]
       },
       "IconId": {
-        "count": 23056,
+        "count": 23471,
         "pct": 100.0,
         "types": [
           "integer"
@@ -3900,7 +3966,7 @@
         ]
       },
       "Keywords": {
-        "count": 23056,
+        "count": 23471,
         "pct": 100.0,
         "types": [
           "array<empty>",
@@ -3912,7 +3978,7 @@
         ]
       },
       "Name": {
-        "count": 23056,
+        "count": 23471,
         "pct": 100.0,
         "types": [
           "string"
@@ -3923,8 +3989,8 @@
         ]
       },
       "Particle": {
-        "count": 1116,
-        "pct": 4.8,
+        "count": 1179,
+        "pct": 5.0,
         "types": [
           "string"
         ],
@@ -3940,13 +4006,13 @@
           "string"
         ],
         "samples": [
-          "%NAME% feels vulnerable!",
+          "%NAME% is Off-Guard!",
           "REGENERATION"
         ]
       },
       "StackingPriority": {
-        "count": 1732,
-        "pct": 7.5,
+        "count": 1987,
+        "pct": 8.5,
         "types": [
           "integer"
         ],
@@ -3956,8 +4022,8 @@
         ]
       },
       "StackingType": {
-        "count": 1663,
-        "pct": 7.2,
+        "count": 1915,
+        "pct": 8.2,
         "types": [
           "string"
         ],
@@ -3969,12 +4035,12 @@
     }
   },
   "items.json": {
-    "total_entries": 10714,
+    "total_entries": 11600,
     "structure": "map",
     "fields": {
       "AllowInstallInGuildHalls": {
-        "count": 67,
-        "pct": 0.6,
+        "count": 83,
+        "pct": 0.7,
         "types": [
           "boolean"
         ],
@@ -3984,8 +4050,8 @@
         ]
       },
       "AllowInstallInHomes": {
-        "count": 67,
-        "pct": 0.6,
+        "count": 83,
+        "pct": 0.7,
         "types": [
           "boolean"
         ],
@@ -3995,7 +4061,7 @@
         ]
       },
       "AllowPrefix": {
-        "count": 1160,
+        "count": 1255,
         "pct": 10.8,
         "types": [
           "boolean"
@@ -4006,8 +4072,8 @@
         ]
       },
       "AllowSuffix": {
-        "count": 475,
-        "pct": 4.4,
+        "count": 492,
+        "pct": 4.2,
         "types": [
           "boolean"
         ],
@@ -4017,7 +4083,7 @@
         ]
       },
       "AttuneOnPickup": {
-        "count": 53,
+        "count": 60,
         "pct": 0.5,
         "types": [
           "boolean"
@@ -4028,8 +4094,8 @@
         ]
       },
       "Behaviors": {
-        "count": 8041,
-        "pct": 75.1,
+        "count": 8656,
+        "pct": 74.6,
         "types": [
           "array<object>"
         ],
@@ -4039,8 +4105,8 @@
         ]
       },
       "BestowAbility": {
-        "count": 537,
-        "pct": 5.0,
+        "count": 551,
+        "pct": 4.8,
         "types": [
           "string"
         ],
@@ -4061,8 +4127,8 @@
         ]
       },
       "BestowQuest": {
-        "count": 1324,
-        "pct": 12.4,
+        "count": 1351,
+        "pct": 11.6,
         "types": [
           "string"
         ],
@@ -4072,19 +4138,19 @@
         ]
       },
       "BestowRecipes": {
-        "count": 683,
-        "pct": 6.4,
+        "count": 806,
+        "pct": 6.9,
         "types": [
           "array<string>"
         ],
         "samples": [
           "[\"RepairTransmutationDamageAmulite\"]",
-          "[\"AttachRibbonToReins\"]"
+          "[\"RockCarpNigiri\", \"RockCarpSushiRoll\"]"
         ]
       },
       "BestowTitle": {
-        "count": 552,
-        "pct": 5.2,
+        "count": 571,
+        "pct": 4.9,
         "types": [
           "integer"
         ],
@@ -4093,9 +4159,20 @@
           5002
         ]
       },
+      "ColorName": {
+        "count": 101,
+        "pct": 0.9,
+        "types": [
+          "string"
+        ],
+        "samples": [
+          "Deep Sky Blue",
+          "Tomato Red"
+        ]
+      },
       "CraftPoints": {
-        "count": 2471,
-        "pct": 23.1,
+        "count": 2636,
+        "pct": 22.7,
         "types": [
           "integer"
         ],
@@ -4105,8 +4182,8 @@
         ]
       },
       "CraftingTargetLevel": {
-        "count": 2469,
-        "pct": 23.0,
+        "count": 2631,
+        "pct": 22.7,
         "types": [
           "integer"
         ],
@@ -4116,7 +4193,7 @@
         ]
       },
       "Description": {
-        "count": 10714,
+        "count": 11600,
         "pct": 100.0,
         "types": [
           "string"
@@ -4127,19 +4204,19 @@
         ]
       },
       "DestroyWhenUsedUp": {
-        "count": 42,
+        "count": 44,
         "pct": 0.4,
         "types": [
           "boolean"
         ],
         "samples": [
-          false,
+          true,
           false
         ]
       },
       "DroppedAppearance": {
-        "count": 4017,
-        "pct": 37.5,
+        "count": 4261,
+        "pct": 36.7,
         "types": [
           "string"
         ],
@@ -4149,7 +4226,7 @@
         ]
       },
       "DroppedAppearanceLookup": {
-        "count": 39,
+        "count": 41,
         "pct": 0.4,
         "types": [
           "string"
@@ -4171,8 +4248,8 @@
         ]
       },
       "DynamicCraftingSummary": {
-        "count": 195,
-        "pct": 1.8,
+        "count": 197,
+        "pct": 1.7,
         "types": [
           "string"
         ],
@@ -4182,8 +4259,8 @@
         ]
       },
       "EffectDescs": {
-        "count": 4333,
-        "pct": 40.4,
+        "count": 4651,
+        "pct": 40.1,
         "types": [
           "array<empty>",
           "array<string>"
@@ -4194,8 +4271,8 @@
         ]
       },
       "EquipAppearance": {
-        "count": 2299,
-        "pct": 21.5,
+        "count": 2432,
+        "pct": 21.0,
         "types": [
           "string"
         ],
@@ -4205,8 +4282,8 @@
         ]
       },
       "EquipAppearance2": {
-        "count": 1448,
-        "pct": 13.5,
+        "count": 1470,
+        "pct": 12.7,
         "types": [
           "string"
         ],
@@ -4216,8 +4293,8 @@
         ]
       },
       "EquipSlot": {
-        "count": 2959,
-        "pct": 27.6,
+        "count": 3131,
+        "pct": 27.0,
         "types": [
           "string"
         ],
@@ -4227,18 +4304,18 @@
         ]
       },
       "FoodDesc": {
-        "count": 575,
-        "pct": 5.4,
+        "count": 702,
+        "pct": 6.1,
         "types": [
           "string"
         ],
         "samples": [
-          "Level 0 Instant-Snack",
-          "Level 5 Instant-Snack"
+          "Level 0 Instant Snack",
+          "Level 5 Instant Snack"
         ]
       },
       "IconId": {
-        "count": 10714,
+        "count": 11600,
         "pct": 100.0,
         "types": [
           "integer"
@@ -4260,7 +4337,7 @@
         ]
       },
       "InternalName": {
-        "count": 10714,
+        "count": 11600,
         "pct": 100.0,
         "types": [
           "string"
@@ -4271,8 +4348,8 @@
         ]
       },
       "IsCrafted": {
-        "count": 1093,
-        "pct": 10.2,
+        "count": 1162,
+        "pct": 10.0,
         "types": [
           "boolean"
         ],
@@ -4282,8 +4359,8 @@
         ]
       },
       "IsSkillReqsDefaults": {
-        "count": 1363,
-        "pct": 12.7,
+        "count": 1496,
+        "pct": 12.9,
         "types": [
           "boolean"
         ],
@@ -4304,8 +4381,8 @@
         ]
       },
       "Keywords": {
-        "count": 10699,
-        "pct": 99.9,
+        "count": 11581,
+        "pct": 99.8,
         "types": [
           "array<string>"
         ],
@@ -4315,8 +4392,8 @@
         ]
       },
       "Lint_VendorNpc": {
-        "count": 1299,
-        "pct": 12.1,
+        "count": 1326,
+        "pct": 11.4,
         "types": [
           "string"
         ],
@@ -4326,8 +4403,8 @@
         ]
       },
       "MacGuffinQuestName": {
-        "count": 230,
-        "pct": 2.1,
+        "count": 269,
+        "pct": 2.3,
         "types": [
           "string"
         ],
@@ -4337,8 +4414,8 @@
         ]
       },
       "MaxCarryable": {
-        "count": 307,
-        "pct": 2.9,
+        "count": 349,
+        "pct": 3.0,
         "types": [
           "integer"
         ],
@@ -4348,7 +4425,7 @@
         ]
       },
       "MaxOnVendor": {
-        "count": 109,
+        "count": 113,
         "pct": 1.0,
         "types": [
           "integer"
@@ -4359,7 +4436,7 @@
         ]
       },
       "MaxStackSize": {
-        "count": 10714,
+        "count": 11600,
         "pct": 100.0,
         "types": [
           "integer"
@@ -4370,7 +4447,7 @@
         ]
       },
       "MountedAppearance": {
-        "count": 66,
+        "count": 71,
         "pct": 0.6,
         "types": [
           "string"
@@ -4381,7 +4458,7 @@
         ]
       },
       "Name": {
-        "count": 10714,
+        "count": 11600,
         "pct": 100.0,
         "types": [
           "string"
@@ -4392,8 +4469,8 @@
         ]
       },
       "NumUses": {
-        "count": 7170,
-        "pct": 66.9,
+        "count": 7718,
+        "pct": 66.5,
         "types": [
           "integer"
         ],
@@ -4403,7 +4480,7 @@
         ]
       },
       "RequiredAppearance": {
-        "count": 261,
+        "count": 277,
         "pct": 2.4,
         "types": [
           "string"
@@ -4414,8 +4491,8 @@
         ]
       },
       "SelfDestructDuration_Hours": {
-        "count": 5,
-        "pct": 0.0,
+        "count": 6,
+        "pct": 0.1,
         "types": [
           "integer"
         ],
@@ -4425,8 +4502,8 @@
         ]
       },
       "SkillReqs": {
-        "count": 5877,
-        "pct": 54.9,
+        "count": 6324,
+        "pct": 54.5,
         "types": [
           "object"
         ],
@@ -4436,8 +4513,8 @@
         ]
       },
       "StockDye": {
-        "count": 1490,
-        "pct": 13.9,
+        "count": 1516,
+        "pct": 13.1,
         "types": [
           "string"
         ],
@@ -4447,8 +4524,8 @@
         ]
       },
       "TSysProfile": {
-        "count": 2469,
-        "pct": 23.0,
+        "count": 2631,
+        "pct": 22.7,
         "types": [
           "string"
         ],
@@ -4458,7 +4535,7 @@
         ]
       },
       "Value": {
-        "count": 10714,
+        "count": 11600,
         "pct": 100.0,
         "types": [
           "integer",
@@ -4468,28 +4545,50 @@
           10,
           30
         ]
+      },
+      "Version": {
+        "count": 64,
+        "pct": 0.6,
+        "types": [
+          "integer"
+        ],
+        "samples": [
+          2,
+          2
+        ]
+      },
+      "VersionMismatchBehaviors": {
+        "count": 64,
+        "pct": 0.6,
+        "types": [
+          "array<string>"
+        ],
+        "samples": [
+          "[\"SelfDestruct\"]",
+          "[\"SelfDestruct\"]"
+        ]
       }
     }
   },
   "itemuses.json": {
-    "total_entries": 1121,
+    "total_entries": 1324,
     "structure": "map",
     "fields": {
       "RecipesThatUseItem": {
-        "count": 1121,
+        "count": 1324,
         "pct": 100.0,
         "types": [
           "array<integer>"
         ],
         "samples": [
-          "[1078, 26017]",
-          "[7032, 7033, 7034]"
+          "[1078, 26017, 31081, 31082, 31083, 31084, 31085]",
+          "[7032, 7033, 7034, 26023]"
         ]
       }
     }
   },
   "landmarks.json": {
-    "total_entries": 36,
+    "total_entries": 37,
     "structure": "map of arrays (sample key: AreaApartment1)",
     "fields": {}
   },
@@ -4570,11 +4669,11 @@
     }
   },
   "lorebooks.json": {
-    "total_entries": 64,
+    "total_entries": 65,
     "structure": "map",
     "fields": {
       "Category": {
-        "count": 64,
+        "count": 65,
         "pct": 100.0,
         "types": [
           "string"
@@ -4585,7 +4684,7 @@
         ]
       },
       "InternalName": {
-        "count": 64,
+        "count": 65,
         "pct": 100.0,
         "types": [
           "string"
@@ -4596,7 +4695,7 @@
         ]
       },
       "IsClientLocal": {
-        "count": 64,
+        "count": 65,
         "pct": 100.0,
         "types": [
           "boolean"
@@ -4607,7 +4706,7 @@
         ]
       },
       "Keywords": {
-        "count": 64,
+        "count": 65,
         "pct": 100.0,
         "types": [
           "array<empty>",
@@ -4620,7 +4719,7 @@
       },
       "LocationHint": {
         "count": 44,
-        "pct": 68.8,
+        "pct": 67.7,
         "types": [
           "string"
         ],
@@ -4631,7 +4730,7 @@
       },
       "Text": {
         "count": 52,
-        "pct": 81.2,
+        "pct": 80.0,
         "types": [
           "string"
         ],
@@ -4641,7 +4740,7 @@
         ]
       },
       "Title": {
-        "count": 64,
+        "count": 65,
         "pct": 100.0,
         "types": [
           "string"
@@ -4652,7 +4751,7 @@
         ]
       },
       "Visibility": {
-        "count": 64,
+        "count": 65,
         "pct": 100.0,
         "types": [
           "string"
@@ -4665,11 +4764,11 @@
     }
   },
   "npcs.json": {
-    "total_entries": 337,
+    "total_entries": 345,
     "structure": "map",
     "fields": {
       "AreaFriendlyName": {
-        "count": 337,
+        "count": 345,
         "pct": 100.0,
         "types": [
           "string"
@@ -4680,7 +4779,7 @@
         ]
       },
       "AreaName": {
-        "count": 337,
+        "count": 345,
         "pct": 100.0,
         "types": [
           "string"
@@ -4691,7 +4790,7 @@
         ]
       },
       "Desc": {
-        "count": 337,
+        "count": 345,
         "pct": 100.0,
         "types": [
           "string"
@@ -4702,8 +4801,8 @@
         ]
       },
       "ItemGifts": {
-        "count": 43,
-        "pct": 12.8,
+        "count": 48,
+        "pct": 13.9,
         "types": [
           "array<string>"
         ],
@@ -4713,7 +4812,7 @@
         ]
       },
       "Name": {
-        "count": 337,
+        "count": 345,
         "pct": 100.0,
         "types": [
           "string"
@@ -4724,19 +4823,19 @@
         ]
       },
       "Pos": {
-        "count": 308,
-        "pct": 91.4,
+        "count": 315,
+        "pct": 91.3,
         "types": [
           "string"
         ],
         "samples": [
-          "x:88.68 y:2.38315 z:172.600006",
+          "x:88.68 y:2.3 z:172.600006",
           "x:-723.900024 y:71.419998 z:-399.079987"
         ]
       },
       "Preferences": {
-        "count": 233,
-        "pct": 69.1,
+        "count": 242,
+        "pct": 70.1,
         "types": [
           "array<object>"
         ],
@@ -4746,8 +4845,8 @@
         ]
       },
       "Services": {
-        "count": 295,
-        "pct": 87.5,
+        "count": 301,
+        "pct": 87.2,
         "types": [
           "array<object>"
         ],
@@ -4759,12 +4858,12 @@
     }
   },
   "playertitles.json": {
-    "total_entries": 677,
+    "total_entries": 718,
     "structure": "map",
     "fields": {
       "AccountWide": {
-        "count": 36,
-        "pct": 5.3,
+        "count": 47,
+        "pct": 6.5,
         "types": [
           "boolean"
         ],
@@ -4774,8 +4873,8 @@
         ]
       },
       "Keywords": {
-        "count": 565,
-        "pct": 83.5,
+        "count": 573,
+        "pct": 79.8,
         "types": [
           "array<string>"
         ],
@@ -4785,8 +4884,8 @@
         ]
       },
       "SoulWide": {
-        "count": 34,
-        "pct": 5.0,
+        "count": 44,
+        "pct": 6.1,
         "types": [
           "boolean"
         ],
@@ -4796,33 +4895,43 @@
         ]
       },
       "Title": {
-        "count": 677,
+        "count": 718,
         "pct": 100.0,
         "types": [
           "string"
         ],
         "samples": [
-          "<color=cyan>Game Admin</color>",
-          "<color=white>Content Creator</color>"
+          "Game Admin",
+          "Content Creator"
         ]
       },
       "Tooltip": {
-        "count": 670,
+        "count": 711,
         "pct": 99.0,
         "types": [
           "string"
         ],
         "samples": [
           "Earned by winning both prize packs from the MEGA Raffles.",
-          "Bestowed directly by a Grand Duke (a Kickstarter backer), or via a title-scroll ..."
+          "Earned by winning both prize packs from the MEGA Raffles."
         ]
       }
     }
   },
   "quests.json": {
-    "total_entries": 2969,
+    "total_entries": 3145,
     "structure": "map",
     "fields": {
+      "ActiveQuestVersionChangedBehavior": {
+        "count": 1,
+        "pct": 0.0,
+        "types": [
+          "string"
+        ],
+        "samples": [
+          "RestartQuest"
+        ]
+      },
       "CheckRequirementsToSustainOnBestow": {
         "count": 3,
         "pct": 0.1,
@@ -4835,8 +4944,8 @@
         ]
       },
       "DeleteFromHistoryIfVersionChanged": {
-        "count": 58,
-        "pct": 2.0,
+        "count": 83,
+        "pct": 2.6,
         "types": [
           "boolean"
         ],
@@ -4846,7 +4955,7 @@
         ]
       },
       "Description": {
-        "count": 2969,
+        "count": 3145,
         "pct": 100.0,
         "types": [
           "string"
@@ -4857,8 +4966,8 @@
         ]
       },
       "DisplayedLocation": {
-        "count": 1223,
-        "pct": 41.2,
+        "count": 1392,
+        "pct": 44.3,
         "types": [
           "string"
         ],
@@ -4868,8 +4977,8 @@
         ]
       },
       "FavorNpc": {
-        "count": 1214,
-        "pct": 40.9,
+        "count": 1312,
+        "pct": 41.7,
         "types": [
           "string"
         ],
@@ -4879,8 +4988,8 @@
         ]
       },
       "FollowUpQuests": {
-        "count": 85,
-        "pct": 2.9,
+        "count": 89,
+        "pct": 2.8,
         "types": [
           "array<string>"
         ],
@@ -4890,8 +4999,8 @@
         ]
       },
       "ForceBookOnWrapUp": {
-        "count": 104,
-        "pct": 3.5,
+        "count": 121,
+        "pct": 3.8,
         "types": [
           "boolean"
         ],
@@ -4901,7 +5010,7 @@
         ]
       },
       "GroupingName": {
-        "count": 56,
+        "count": 61,
         "pct": 1.9,
         "types": [
           "string"
@@ -4912,7 +5021,7 @@
         ]
       },
       "InternalName": {
-        "count": 2969,
+        "count": 3145,
         "pct": 100.0,
         "types": [
           "string"
@@ -4923,8 +5032,8 @@
         ]
       },
       "IsAutoPreface": {
-        "count": 474,
-        "pct": 16.0,
+        "count": 540,
+        "pct": 17.2,
         "types": [
           "boolean"
         ],
@@ -4934,8 +5043,8 @@
         ]
       },
       "IsAutoWrapUp": {
-        "count": 539,
-        "pct": 18.2,
+        "count": 611,
+        "pct": 19.4,
         "types": [
           "boolean"
         ],
@@ -4945,8 +5054,8 @@
         ]
       },
       "IsCancellable": {
-        "count": 2624,
-        "pct": 88.4,
+        "count": 2764,
+        "pct": 87.9,
         "types": [
           "boolean"
         ],
@@ -4967,13 +5076,13 @@
         ]
       },
       "Keywords": {
-        "count": 1898,
-        "pct": 63.9,
+        "count": 1981,
+        "pct": 63.0,
         "types": [
           "array<string>"
         ],
         "samples": [
-          "[\"ActivityQuest\", \"Lint_RewardOnly\"]",
+          "[\"Lint_NotObtainable\"]",
           "[\"ActivityQuest\", \"Lint_RewardOnly\"]"
         ]
       },
@@ -5011,8 +5120,8 @@
         ]
       },
       "MidwayText": {
-        "count": 146,
-        "pct": 4.9,
+        "count": 157,
+        "pct": 5.0,
         "types": [
           "string"
         ],
@@ -5022,7 +5131,7 @@
         ]
       },
       "Name": {
-        "count": 2969,
+        "count": 3145,
         "pct": 100.0,
         "types": [
           "string"
@@ -5034,7 +5143,7 @@
       },
       "NumExpectedParticipants": {
         "count": 45,
-        "pct": 1.5,
+        "pct": 1.4,
         "types": [
           "integer"
         ],
@@ -5044,7 +5153,7 @@
         ]
       },
       "Objectives": {
-        "count": 2969,
+        "count": 3145,
         "pct": 100.0,
         "types": [
           "array<object>"
@@ -5055,14 +5164,14 @@
         ]
       },
       "PreGiveEffects": {
-        "count": 36,
-        "pct": 1.2,
+        "count": 41,
+        "pct": 1.3,
         "types": [
           "array<string>"
         ],
         "samples": [
-          "[\"DeleteWarCacheMapFog\", \"DeleteWarCacheMapPins\", \"CreateIlmariWarCacheMap(MacGuffin_IlmariWarCacheMap_Scorp1,WarCache_S...",
-          "[\"DeleteWarCacheMapFog\", \"DeleteWarCacheMapPins\", \"CreateIlmariWarCacheMap(MacGuffin_IlmariWarCacheMap_Scorp2,WarCache_S..."
+          "[\"LearnAbility(AnimalPoop)\"]",
+          "[\"DeleteWarCacheMapFog\", \"DeleteWarCacheMapPins\", \"CreateIlmariWarCacheMap(MacGuffin_IlmariWarCacheMap_Scorp1,WarCache_S..."
         ]
       },
       "PreGiveItems": {
@@ -5077,8 +5186,8 @@
         ]
       },
       "PreGiveRecipes": {
-        "count": 22,
-        "pct": 0.7,
+        "count": 26,
+        "pct": 0.8,
         "types": [
           "array<string>"
         ],
@@ -5088,8 +5197,8 @@
         ]
       },
       "PrefaceText": {
-        "count": 1566,
-        "pct": 52.7,
+        "count": 1688,
+        "pct": 53.7,
         "types": [
           "string"
         ],
@@ -5098,31 +5207,20 @@
           "I need a pig snout. A really good one. You need to be a pretty good skinner in o..."
         ]
       },
-      "PrerequisiteFavorLevel": {
-        "count": 3,
-        "pct": 0.1,
-        "types": [
-          "string"
-        ],
-        "samples": [
-          "Neutral",
-          "Comfortable"
-        ]
-      },
       "QuestFailEffects": {
-        "count": 4,
-        "pct": 0.1,
+        "count": 7,
+        "pct": 0.2,
         "types": [
           "array<string>"
         ],
         "samples": [
-          "[\"ClearInteractionFlag(RixiesChallengeTimer1)\", \"RingFailureMessage\"]",
-          "[\"ClearInteractionFlag(RixiesChallengeTimer2)\", \"RingFailureMessage\"]"
+          "[\"ClearInteractionFlag(WeeklyBuffQuestInProgress)\"]",
+          "[\"ClearInteractionFlag(WeeklyBuffQuestInProgress)\"]"
         ]
       },
       "QuestNpc": {
-        "count": 32,
-        "pct": 1.1,
+        "count": 30,
+        "pct": 1.0,
         "types": [
           "string"
         ],
@@ -5132,8 +5230,8 @@
         ]
       },
       "Requirements": {
-        "count": 2531,
-        "pct": 85.2,
+        "count": 2638,
+        "pct": 83.9,
         "types": [
           "array<array<object>>",
           "array<object>",
@@ -5145,8 +5243,8 @@
         ]
       },
       "RequirementsToSustain": {
-        "count": 330,
-        "pct": 11.1,
+        "count": 365,
+        "pct": 11.6,
         "types": [
           "array<object>",
           "object"
@@ -5157,19 +5255,19 @@
         ]
       },
       "ReuseTime_Days": {
-        "count": 1640,
-        "pct": 55.2,
+        "count": 1682,
+        "pct": 53.5,
         "types": [
           "integer"
         ],
         "samples": [
           30,
-          30
+          6
         ]
       },
       "ReuseTime_Hours": {
-        "count": 353,
-        "pct": 11.9,
+        "count": 390,
+        "pct": 12.4,
         "types": [
           "integer"
         ],
@@ -5179,8 +5277,8 @@
         ]
       },
       "ReuseTime_Minutes": {
-        "count": 99,
-        "pct": 3.3,
+        "count": 106,
+        "pct": 3.4,
         "types": [
           "integer"
         ],
@@ -5190,8 +5288,8 @@
         ]
       },
       "Reward_Favor": {
-        "count": 883,
-        "pct": 29.7,
+        "count": 965,
+        "pct": 30.7,
         "types": [
           "integer"
         ],
@@ -5201,18 +5299,19 @@
         ]
       },
       "Reward_SkillLevels": {
-        "count": 1,
-        "pct": 0.0,
+        "count": 4,
+        "pct": 0.1,
         "types": [
           "object"
         ],
         "samples": [
-          "{\"Bard\": 1}"
+          "{\"Bard\": 1}",
+          "{\"WeatherWitching\": 1}"
         ]
       },
       "Rewards": {
-        "count": 2296,
-        "pct": 77.3,
+        "count": 2426,
+        "pct": 77.1,
         "types": [
           "array<object>"
         ],
@@ -5233,14 +5332,14 @@
         ]
       },
       "Rewards_Effects": {
-        "count": 460,
-        "pct": 15.5,
+        "count": 515,
+        "pct": 16.4,
         "types": [
           "array<string>"
         ],
         "samples": [
-          "[\"HelpMsg_VidariaRenown\", \"DeltaScriptAtomicInt(SerbuleCommunityChestPoints,1)\"]",
-          "[\"HelpMsg_VidariaRenown\", \"DeltaScriptAtomicInt(SerbuleCommunityChestPoints,1)\"]"
+          "[\"SetInteractionFlag(WeeklyBuffQuestComplete)\", \"ClearInteractionFlag(WeeklyBuffQuestInProgress)\"]",
+          "[\"SetInteractionFlag(WeeklyBuffQuestComplete)\", \"ClearInteractionFlag(WeeklyBuffQuestInProgress)\"]"
         ]
       },
       "Rewards_Favor": {
@@ -5255,8 +5354,8 @@
         ]
       },
       "Rewards_Items": {
-        "count": 752,
-        "pct": 25.3,
+        "count": 790,
+        "pct": 25.1,
         "types": [
           "array<object>"
         ],
@@ -5266,8 +5365,8 @@
         ]
       },
       "Rewards_NamedLootProfile": {
-        "count": 236,
-        "pct": 7.9,
+        "count": 258,
+        "pct": 8.2,
         "types": [
           "string"
         ],
@@ -5277,8 +5376,8 @@
         ]
       },
       "SuccessText": {
-        "count": 2899,
-        "pct": 97.6,
+        "count": 3075,
+        "pct": 97.8,
         "types": [
           "string"
         ],
@@ -5288,7 +5387,7 @@
         ]
       },
       "TSysLevel": {
-        "count": 360,
+        "count": 382,
         "pct": 12.1,
         "types": [
           "integer"
@@ -5299,7 +5398,7 @@
         ]
       },
       "Version": {
-        "count": 2969,
+        "count": 3145,
         "pct": 100.0,
         "types": [
           "integer"
@@ -5310,8 +5409,8 @@
         ]
       },
       "WorkOrderSkill": {
-        "count": 1299,
-        "pct": 43.8,
+        "count": 1326,
+        "pct": 42.2,
         "types": [
           "string"
         ],
@@ -5323,12 +5422,12 @@
     }
   },
   "recipes.json": {
-    "total_entries": 4424,
+    "total_entries": 5152,
     "structure": "map",
     "fields": {
       "ActionLabel": {
-        "count": 2696,
-        "pct": 60.9,
+        "count": 2867,
+        "pct": 55.6,
         "types": [
           "string"
         ],
@@ -5338,18 +5437,18 @@
         ]
       },
       "Costs": {
-        "count": 55,
-        "pct": 1.2,
+        "count": 444,
+        "pct": 8.6,
         "types": [
           "array<object>"
         ],
         "samples": [
-          "[{\"Currency\": \"FaeEnergy\", \"Price\": 7}]",
-          "[{\"Currency\": \"FaeEnergy\", \"Price\": 10}]"
+          "[{\"Currency\": \"CombatWisdom\", \"Price\": 150}]",
+          "[{\"Currency\": \"CombatWisdom\", \"Price\": 500}]"
         ]
       },
       "Description": {
-        "count": 4424,
+        "count": 5152,
         "pct": 100.0,
         "types": [
           "string"
@@ -5361,7 +5460,7 @@
       },
       "DyeColor": {
         "count": 73,
-        "pct": 1.7,
+        "pct": 1.4,
         "types": [
           "string"
         ],
@@ -5371,7 +5470,7 @@
         ]
       },
       "IconId": {
-        "count": 4424,
+        "count": 5152,
         "pct": 100.0,
         "types": [
           "integer"
@@ -5382,7 +5481,7 @@
         ]
       },
       "Ingredients": {
-        "count": 4424,
+        "count": 5152,
         "pct": 100.0,
         "types": [
           "array<empty>",
@@ -5394,7 +5493,7 @@
         ]
       },
       "InternalName": {
-        "count": 4424,
+        "count": 5152,
         "pct": 100.0,
         "types": [
           "string"
@@ -5406,7 +5505,7 @@
       },
       "IsItemMenuKeywordReqSufficient": {
         "count": 113,
-        "pct": 2.6,
+        "pct": 2.2,
         "types": [
           "boolean"
         ],
@@ -5417,7 +5516,7 @@
       },
       "ItemMenuCategory": {
         "count": 51,
-        "pct": 1.2,
+        "pct": 1.0,
         "types": [
           "string"
         ],
@@ -5428,7 +5527,7 @@
       },
       "ItemMenuCategoryLevel": {
         "count": 55,
-        "pct": 1.2,
+        "pct": 1.1,
         "types": [
           "integer"
         ],
@@ -5439,7 +5538,7 @@
       },
       "ItemMenuKeywordReq": {
         "count": 181,
-        "pct": 4.1,
+        "pct": 3.5,
         "types": [
           "string"
         ],
@@ -5450,7 +5549,7 @@
       },
       "ItemMenuLabel": {
         "count": 205,
-        "pct": 4.6,
+        "pct": 4.0,
         "types": [
           "string"
         ],
@@ -5460,8 +5559,8 @@
         ]
       },
       "Keywords": {
-        "count": 3034,
-        "pct": 68.6,
+        "count": 3691,
+        "pct": 71.6,
         "types": [
           "array<string>"
         ],
@@ -5472,7 +5571,7 @@
       },
       "LoopParticle": {
         "count": 268,
-        "pct": 6.1,
+        "pct": 5.2,
         "types": [
           "string"
         ],
@@ -5483,7 +5582,7 @@
       },
       "MaxUses": {
         "count": 91,
-        "pct": 2.1,
+        "pct": 1.8,
         "types": [
           "integer"
         ],
@@ -5493,7 +5592,7 @@
         ]
       },
       "Name": {
-        "count": 4424,
+        "count": 5152,
         "pct": 100.0,
         "types": [
           "string"
@@ -5515,20 +5614,20 @@
         ]
       },
       "OtherRequirements": {
-        "count": 73,
-        "pct": 1.7,
+        "count": 143,
+        "pct": 2.8,
         "types": [
           "array<object>",
           "object"
         ],
         "samples": [
-          "{\"T\": \"AlwaysFail\"}",
-          "{\"T\": \"AlwaysFail\"}"
+          "{\"MaxCount\": 4, \"PetTypeTag\": \"SummonedBakingBread\", \"T\": \"PetCount\"}",
+          "{\"MaxCount\": 4, \"PetTypeTag\": \"SummonedBakingBread\", \"T\": \"PetCount\"}"
         ]
       },
       "Particle": {
         "count": 260,
-        "pct": 5.9,
+        "pct": 5.0,
         "types": [
           "string"
         ],
@@ -5538,8 +5637,8 @@
         ]
       },
       "PrereqRecipe": {
-        "count": 2004,
-        "pct": 45.3,
+        "count": 2143,
+        "pct": 41.6,
         "types": [
           "string"
         ],
@@ -5549,14 +5648,25 @@
         ]
       },
       "ProtoResultItems": {
-        "count": 1850,
-        "pct": 41.8,
+        "count": 1976,
+        "pct": 38.4,
         "types": [
           "array<object>"
         ],
         "samples": [
           "[{\"ItemCode\": 56304, \"StackSize\": 1}]",
           "[{\"ItemCode\": 56305, \"StackSize\": 1}]"
+        ]
+      },
+      "ReqGender": {
+        "count": 82,
+        "pct": 1.6,
+        "types": [
+          "string"
+        ],
+        "samples": [
+          "F",
+          "F"
         ]
       },
       "RequiredAttributeNonZero": {
@@ -5571,7 +5681,7 @@
       },
       "ResetTimeInSeconds": {
         "count": 51,
-        "pct": 1.2,
+        "pct": 1.0,
         "types": [
           "integer"
         ],
@@ -5581,8 +5691,8 @@
         ]
       },
       "ResultEffects": {
-        "count": 2616,
-        "pct": 59.1,
+        "count": 3054,
+        "pct": 59.3,
         "types": [
           "array<string>"
         ],
@@ -5603,7 +5713,7 @@
         ]
       },
       "ResultItems": {
-        "count": 4424,
+        "count": 5152,
         "pct": 100.0,
         "types": [
           "array<empty>",
@@ -5612,6 +5722,17 @@
         "samples": [
           "[{\"ItemCode\": 5011, \"StackSize\": 3}, {\"ItemCode\": 1, \"StackSize\": 2}]",
           "[{\"ItemCode\": 5334, \"StackSize\": 1}, {\"ItemCode\": 5334, \"PercentChance\": 0.2, \"StackSize\": 1}]"
+        ]
+      },
+      "ResultName": {
+        "count": 110,
+        "pct": 2.1,
+        "types": [
+          "string"
+        ],
+        "samples": [
+          "Bald",
+          "HighAndTight"
         ]
       },
       "RewardAllowBonusXp": {
@@ -5626,7 +5747,7 @@
         ]
       },
       "RewardSkill": {
-        "count": 4424,
+        "count": 5152,
         "pct": 100.0,
         "types": [
           "string"
@@ -5637,7 +5758,7 @@
         ]
       },
       "RewardSkillXp": {
-        "count": 4424,
+        "count": 5152,
         "pct": 100.0,
         "types": [
           "integer"
@@ -5648,8 +5769,8 @@
         ]
       },
       "RewardSkillXpDropOffLevel": {
-        "count": 3719,
-        "pct": 84.1,
+        "count": 4188,
+        "pct": 81.3,
         "types": [
           "integer"
         ],
@@ -5659,8 +5780,8 @@
         ]
       },
       "RewardSkillXpDropOffPct": {
-        "count": 3719,
-        "pct": 84.1,
+        "count": 4188,
+        "pct": 81.3,
         "types": [
           "number"
         ],
@@ -5670,8 +5791,8 @@
         ]
       },
       "RewardSkillXpDropOffRate": {
-        "count": 3719,
-        "pct": 84.1,
+        "count": 4188,
+        "pct": 81.3,
         "types": [
           "integer"
         ],
@@ -5681,7 +5802,7 @@
         ]
       },
       "RewardSkillXpFirstTime": {
-        "count": 4424,
+        "count": 5152,
         "pct": 100.0,
         "types": [
           "integer"
@@ -5693,7 +5814,7 @@
       },
       "SharesResetTimerWith": {
         "count": 21,
-        "pct": 0.5,
+        "pct": 0.4,
         "types": [
           "string"
         ],
@@ -5703,7 +5824,7 @@
         ]
       },
       "Skill": {
-        "count": 4424,
+        "count": 5152,
         "pct": 100.0,
         "types": [
           "string"
@@ -5714,7 +5835,7 @@
         ]
       },
       "SkillLevelReq": {
-        "count": 4424,
+        "count": 5152,
         "pct": 100.0,
         "types": [
           "integer"
@@ -5725,8 +5846,8 @@
         ]
       },
       "SortSkill": {
-        "count": 357,
-        "pct": 8.1,
+        "count": 446,
+        "pct": 8.7,
         "types": [
           "string"
         ],
@@ -5736,8 +5857,8 @@
         ]
       },
       "UsageAnimation": {
-        "count": 2924,
-        "pct": 66.1,
+        "count": 3173,
+        "pct": 61.6,
         "types": [
           "string"
         ],
@@ -5747,8 +5868,8 @@
         ]
       },
       "UsageAnimationEnd": {
-        "count": 2002,
-        "pct": 45.3,
+        "count": 2165,
+        "pct": 42.0,
         "types": [
           "string"
         ],
@@ -5758,8 +5879,8 @@
         ]
       },
       "UsageDelay": {
-        "count": 2915,
-        "pct": 65.9,
+        "count": 3164,
+        "pct": 61.4,
         "types": [
           "integer",
           "number"
@@ -5770,8 +5891,8 @@
         ]
       },
       "UsageDelayMessage": {
-        "count": 2914,
-        "pct": 65.9,
+        "count": 3163,
+        "pct": 61.4,
         "types": [
           "string"
         ],
@@ -5782,7 +5903,7 @@
       },
       "ValidationIngredientKeywords": {
         "count": 21,
-        "pct": 0.5,
+        "pct": 0.4,
         "types": [
           "array<string>"
         ],
@@ -5794,12 +5915,12 @@
     }
   },
   "skills.json": {
-    "total_entries": 182,
+    "total_entries": 189,
     "structure": "map",
     "fields": {
       "ActiveAdvancementTable": {
         "count": 30,
-        "pct": 16.5,
+        "pct": 15.9,
         "types": [
           "string"
         ],
@@ -5809,8 +5930,8 @@
         ]
       },
       "AdvancementHints": {
-        "count": 93,
-        "pct": 51.1,
+        "count": 100,
+        "pct": 52.9,
         "types": [
           "object"
         ],
@@ -5821,7 +5942,7 @@
       },
       "AssociatedAppearances": {
         "count": 8,
-        "pct": 4.4,
+        "pct": 4.2,
         "types": [
           "array<string>"
         ],
@@ -5832,7 +5953,7 @@
       },
       "AssociatedItemKeywords": {
         "count": 14,
-        "pct": 7.7,
+        "pct": 7.4,
         "types": [
           "array<string>"
         ],
@@ -5842,8 +5963,8 @@
         ]
       },
       "AuxCombat": {
-        "count": 12,
-        "pct": 6.6,
+        "count": 17,
+        "pct": 9.0,
         "types": [
           "boolean"
         ],
@@ -5853,7 +5974,7 @@
         ]
       },
       "Combat": {
-        "count": 182,
+        "count": 189,
         "pct": 100.0,
         "types": [
           "boolean"
@@ -5864,7 +5985,7 @@
         ]
       },
       "Description": {
-        "count": 182,
+        "count": 189,
         "pct": 100.0,
         "types": [
           "string"
@@ -5896,7 +6017,7 @@
         ]
       },
       "GuestLevelCap": {
-        "count": 182,
+        "count": 189,
         "pct": 100.0,
         "types": [
           "integer"
@@ -5908,7 +6029,7 @@
       },
       "HideWhenZero": {
         "count": 8,
-        "pct": 4.4,
+        "pct": 4.2,
         "types": [
           "boolean"
         ],
@@ -5918,7 +6039,7 @@
         ]
       },
       "Id": {
-        "count": 182,
+        "count": 189,
         "pct": 100.0,
         "types": [
           "integer"
@@ -5929,8 +6050,8 @@
         ]
       },
       "InteractionFlagLevelCaps": {
-        "count": 93,
-        "pct": 51.1,
+        "count": 100,
+        "pct": 52.9,
         "types": [
           "object"
         ],
@@ -5940,8 +6061,8 @@
         ]
       },
       "IsFakeCombatSkill": {
-        "count": 13,
-        "pct": 7.1,
+        "count": 18,
+        "pct": 9.5,
         "types": [
           "boolean"
         ],
@@ -5951,8 +6072,8 @@
         ]
       },
       "IsUmbrellaSkill": {
-        "count": 5,
-        "pct": 2.7,
+        "count": 6,
+        "pct": 3.2,
         "types": [
           "boolean"
         ],
@@ -5962,7 +6083,7 @@
         ]
       },
       "MaxBonusLevels": {
-        "count": 182,
+        "count": 189,
         "pct": 100.0,
         "types": [
           "integer"
@@ -5973,8 +6094,8 @@
         ]
       },
       "Name": {
-        "count": 142,
-        "pct": 78.0,
+        "count": 148,
+        "pct": 78.3,
         "types": [
           "string"
         ],
@@ -5984,8 +6105,8 @@
         ]
       },
       "Parents": {
-        "count": 115,
-        "pct": 63.2,
+        "count": 122,
+        "pct": 64.6,
         "types": [
           "array<empty>",
           "array<string>"
@@ -5996,8 +6117,8 @@
         ]
       },
       "PassiveAdvancementTable": {
-        "count": 34,
-        "pct": 18.7,
+        "count": 37,
+        "pct": 19.6,
         "types": [
           "string"
         ],
@@ -6007,8 +6128,8 @@
         ]
       },
       "ProdigyEnabledInteractionFlag": {
-        "count": 35,
-        "pct": 19.2,
+        "count": 36,
+        "pct": 19.0,
         "types": [
           "string"
         ],
@@ -6017,9 +6138,19 @@
           "Prodigy_Archery"
         ]
       },
+      "ProdigyXpPerLevel": {
+        "count": 1,
+        "pct": 0.5,
+        "types": [
+          "integer"
+        ],
+        "samples": [
+          250000
+        ]
+      },
       "RecipeIngredientKeywords": {
         "count": 6,
-        "pct": 3.3,
+        "pct": 3.2,
         "types": [
           "array<string>"
         ],
@@ -6030,7 +6161,7 @@
       },
       "Reports": {
         "count": 10,
-        "pct": 5.5,
+        "pct": 5.3,
         "types": [
           "object"
         ],
@@ -6040,7 +6171,7 @@
         ]
       },
       "Rewards": {
-        "count": 182,
+        "count": 189,
         "pct": 100.0,
         "types": [
           "object"
@@ -6072,7 +6203,7 @@
       },
       "TSysCompatibleCombatSkills": {
         "count": 31,
-        "pct": 17.0,
+        "pct": 16.4,
         "types": [
           "array<string>"
         ],
@@ -6083,7 +6214,7 @@
       },
       "XpEarnedAttributes": {
         "count": 42,
-        "pct": 23.1,
+        "pct": 22.2,
         "types": [
           "array<string>"
         ],
@@ -6093,7 +6224,7 @@
         ]
       },
       "XpTable": {
-        "count": 182,
+        "count": 189,
         "pct": 100.0,
         "types": [
           "string"
@@ -6104,23 +6235,24 @@
         ]
       },
       "_RecipeIngredientKeywords": {
-        "count": 1,
-        "pct": 0.5,
+        "count": 2,
+        "pct": 1.1,
         "types": [
           "array<string>"
         ],
         "samples": [
+          "[\"CosmeticIngredient\"]",
           "[\"CookingIngredient\"]"
         ]
       }
     }
   },
   "sources_abilities.json": {
-    "total_entries": 4031,
+    "total_entries": 4090,
     "structure": "map",
     "fields": {
       "entries": {
-        "count": 4031,
+        "count": 4090,
         "pct": 100.0,
         "types": [
           "array<empty>",
@@ -6134,11 +6266,11 @@
     }
   },
   "sources_items.json": {
-    "total_entries": 9596,
+    "total_entries": 10315,
     "structure": "map",
     "fields": {
       "entries": {
-        "count": 9596,
+        "count": 10315,
         "pct": 100.0,
         "types": [
           "array<empty>",
@@ -6152,11 +6284,11 @@
     }
   },
   "sources_recipes.json": {
-    "total_entries": 4385,
+    "total_entries": 4705,
     "structure": "map",
     "fields": {
       "entries": {
-        "count": 4385,
+        "count": 4705,
         "pct": 100.0,
         "types": [
           "array<empty>",
@@ -6170,11 +6302,11 @@
     }
   },
   "storagevaults.json": {
-    "total_entries": 92,
+    "total_entries": 93,
     "structure": "map",
     "fields": {
       "Area": {
-        "count": 92,
+        "count": 93,
         "pct": 100.0,
         "types": [
           "string"
@@ -6191,12 +6323,12 @@
           "object"
         ],
         "samples": [
-          "{\"RiShinShrine_Storage1On\": 25, \"RiShinShrine_Storage2On\": 50}"
+          "{\"RiShinShrine_Storage1On\": 25, \"RiShinShrine_Storage2On\": 50, \"RiShinShrine_Storage3On\": 75}"
         ]
       },
       "Grouping": {
         "count": 64,
-        "pct": 69.6,
+        "pct": 68.8,
         "types": [
           "string"
         ],
@@ -6206,8 +6338,8 @@
         ]
       },
       "HasAssociatedNpc": {
-        "count": 15,
-        "pct": 16.3,
+        "count": 16,
+        "pct": 17.2,
         "types": [
           "boolean"
         ],
@@ -6217,7 +6349,7 @@
         ]
       },
       "ID": {
-        "count": 92,
+        "count": 93,
         "pct": 100.0,
         "types": [
           "integer"
@@ -6229,7 +6361,7 @@
       },
       "Levels": {
         "count": 57,
-        "pct": 62.0,
+        "pct": 61.3,
         "types": [
           "object"
         ],
@@ -6239,7 +6371,7 @@
         ]
       },
       "NpcFriendlyName": {
-        "count": 92,
+        "count": 93,
         "pct": 100.0,
         "types": [
           "string"
@@ -6250,8 +6382,8 @@
         ]
       },
       "NumSlots": {
-        "count": 27,
-        "pct": 29.3,
+        "count": 28,
+        "pct": 30.1,
         "types": [
           "integer"
         ],
@@ -6294,30 +6426,30 @@
         ]
       },
       "RequiredItemKeywords": {
-        "count": 18,
-        "pct": 19.6,
+        "count": 19,
+        "pct": 20.4,
         "types": [
           "array<string>"
         ],
         "samples": [
           "[\"Alchemy\", \"AlchemyIngredient\", \"AlchemyRelated\", \"Potion\", \"BottledItem\"]",
-          "[\"Alchemy\", \"Potion\", \"AlchemyIngredient\", \"AlchemyRelated\", \"BottledItem\", \"CheesemakingIngredient\", \"Cheese\", \"Butter\"..."
+          "[\"Equipment\"]"
         ]
       },
       "RequirementDescription": {
-        "count": 18,
-        "pct": 19.6,
+        "count": 19,
+        "pct": 20.4,
         "types": [
           "string"
         ],
         "samples": [
           "Potions and Alchemy Ingredients",
-          "Potions, Alchemy, and Cheesemaking"
+          "Equipment (Weapons and Armor)"
         ]
       },
       "Requirements": {
         "count": 11,
-        "pct": 12.0,
+        "pct": 11.8,
         "types": [
           "object"
         ],
@@ -6336,20 +6468,30 @@
           "MAX_PRIMARY_HOME_VAULT_SIZE",
           "MAX_CASINO_VAULT_SIZE"
         ]
+      },
+      "SpecialType": {
+        "count": 1,
+        "pct": 1.1,
+        "types": [
+          "string"
+        ],
+        "samples": [
+          "Loadout"
+        ]
       }
     }
   },
   "strings_all.json": {
-    "total_entries": 180570,
+    "total_entries": 200087,
     "structure": "map of string",
     "fields": {}
   },
   "tsysclientinfo.json": {
-    "total_entries": 1946,
+    "total_entries": 1952,
     "structure": "map",
     "fields": {
       "InternalName": {
-        "count": 1946,
+        "count": 1952,
         "pct": 100.0,
         "types": [
           "string"
@@ -6360,8 +6502,8 @@
         ]
       },
       "IsHiddenFromTransmutation": {
-        "count": 12,
-        "pct": 0.6,
+        "count": 16,
+        "pct": 0.8,
         "types": [
           "boolean"
         ],
@@ -6371,8 +6513,8 @@
         ]
       },
       "IsUnavailable": {
-        "count": 19,
-        "pct": 1.0,
+        "count": 22,
+        "pct": 1.1,
         "types": [
           "boolean"
         ],
@@ -6382,7 +6524,7 @@
         ]
       },
       "Prefix": {
-        "count": 320,
+        "count": 321,
         "pct": 16.4,
         "types": [
           "string"
@@ -6393,7 +6535,7 @@
         ]
       },
       "Skill": {
-        "count": 1946,
+        "count": 1952,
         "pct": 100.0,
         "types": [
           "string"
@@ -6404,7 +6546,7 @@
         ]
       },
       "Slots": {
-        "count": 1946,
+        "count": 1952,
         "pct": 100.0,
         "types": [
           "array<string>"
@@ -6415,7 +6557,7 @@
         ]
       },
       "Suffix": {
-        "count": 906,
+        "count": 910,
         "pct": 46.6,
         "types": [
           "string"
@@ -6426,7 +6568,7 @@
         ]
       },
       "Tiers": {
-        "count": 1946,
+        "count": 1952,
         "pct": 100.0,
         "types": [
           "object"
@@ -6444,11 +6586,11 @@
     "fields": {}
   },
   "xptables.json": {
-    "total_entries": 53,
+    "total_entries": 58,
     "structure": "map",
     "fields": {
       "InternalName": {
-        "count": 53,
+        "count": 58,
         "pct": 100.0,
         "types": [
           "string"
@@ -6459,7 +6601,7 @@
         ]
       },
       "XpAmounts": {
-        "count": 53,
+        "count": 58,
         "pct": 100.0,
         "types": [
           "array<integer>"

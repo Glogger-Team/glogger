@@ -130,7 +130,7 @@
 		"AreaName": "AreaCasino",
 		"Desc": "Caravan Leader",
 		"Name": "Orran",
-		"Pos": "x:88.68 y:2.38315 z:172.600006",
+		"Pos": "x:88.68 y:2.3 z:172.600006",
 		"Services": [
 			{
 				"AdditionalUnlocks": [
@@ -253,7 +253,7 @@
 		"Pos": "x:1282.72998 y:186.5 z:2780.439941"
 	},
 	"NPC_AkhisasRepresentative": {
-		"AreaFriendlyName": "Khyrulek's Crypt",
+		"AreaFriendlyName": "Underneath Serbule",
 		"AreaName": "AreaTomb1",
 		"Desc": "It watches you carefully.",
 		"Name": "Akhisa's Messenger",
@@ -321,6 +321,16 @@
 		"Desc": "An elven mage with intensity.",
 		"Name": "Alzaneth",
 		"Pos": "x:732.799988 y:52.080002 z:830.179993",
+		"Preferences": [
+			{
+				"Desire": "Love",
+				"Keywords": [
+					"GreaterFulgurite"
+				],
+				"Name": "Greater Fulgurite",
+				"Pref": 2
+			}
+		],
 		"Services": [
 			{
 				"Favor": "Despised",
@@ -470,7 +480,7 @@
 	"NPC_Aralorn": {
 		"AreaFriendlyName": "Gazluk Plateau",
 		"AreaName": "AreaGazluk",
-		"Desc": "Not written yet.",
+		"Desc": "Has a glow about him",
 		"ItemGifts": [
 			"Friends",
 			"CloseFriends"
@@ -515,7 +525,14 @@
 			{
 				"Favor": "Despised",
 				"Skills": [
-					"Priest"
+					"Priest",
+					"Lore",
+					"Textiles",
+					"Tanning",
+					"Blacksmithing",
+					"Toolcrafting",
+					"Glassblowing",
+					"JewelryCrafting"
 				],
 				"Type": "Training",
 				"Unlocks": [
@@ -573,7 +590,7 @@
 		"AreaName": "AreaDesert1",
 		"Desc": "With a frown and a squint.",
 		"Name": "Arlan",
-		"Pos": "x:-513.372375 y:132.942688 z:-920.373901",
+		"Pos": "x:-513.372375 y:133.026993 z:-920.373901",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -628,12 +645,25 @@
 			}
 		]
 	},
+	"NPC_Arnold": {
+		"AreaFriendlyName": "Red Wing Casino",
+		"AreaName": "AreaCasino",
+		"Desc": "An educated-looking fox",
+		"Name": "Arnold",
+		"Pos": "x:-83.620003 y:4.592671 z:59.349998",
+		"Services": [
+			{
+				"Favor": "Despised",
+				"Type": "Store"
+			}
+		]
+	},
 	"NPC_Ashk": {
 		"AreaFriendlyName": "Rahu",
 		"AreaName": "AreaRahu",
 		"Desc": "He's examining a piece of entrail.",
 		"Name": "Ashk",
-		"Pos": "x:188.901001 y:12.097 z:344.428986",
+		"Pos": "x:188.901001 y:12.218 z:344.428986",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -1342,7 +1372,7 @@
 			"Friends"
 		],
 		"Name": "Brianna Willer",
-		"Pos": "x:296.444 y:57.832001 z:1959.609009",
+		"Pos": "x:296.444 y:57.916698 z:1959.609009",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -1381,7 +1411,7 @@
 			},
 			{
 				"CapIncreases": [
-					"Comfortable:1250:BrewingIngredient,BrewingRelated",
+					"Despised:1250:BrewingIngredient,BrewingRelated",
 					"Comfortable:5000:BrewingIngredient,BrewingRelated",
 					"Friends:10000:BrewingIngredient,BrewingRelated",
 					"CloseFriends:15000:BrewingIngredient,BrewingRelated",
@@ -1557,6 +1587,29 @@
 			}
 		]
 	},
+	"NPC_ChancellorFisher": {
+		"AreaFriendlyName": "Statehelm",
+		"AreaName": "AreaStatehelm",
+		"Desc": "Distracted and Annoyed",
+		"Name": "Chancellor Fisher",
+		"Pos": "x:610.646973 y:45.049999 z:945.51001",
+		"Preferences": [
+			{
+				"Desire": "Like",
+				"Keywords": [
+					"BirdFeed"
+				],
+				"Name": "Bird Feed",
+				"Pref": 5
+			}
+		],
+		"Services": [
+			{
+				"Favor": "Despised",
+				"Type": "Training"
+			}
+		]
+	},
 	"NPC_ChancellorVexford": {
 		"AreaFriendlyName": "Statehelm",
 		"AreaName": "AreaStatehelm",
@@ -1702,7 +1755,7 @@
 		"AreaName": "AreaStatehelm",
 		"Desc": "Leathery",
 		"Name": "Christina Fells",
-		"Pos": "x:692.40802 y:59.801998 z:1169.571045",
+		"Pos": "x:692.600037 y:59.801647 z:1165.193604",
 		"Preferences": [
 			{
 				"Desire": "Like",
@@ -1738,6 +1791,10 @@
 					"LikeFamily",
 					"SoulMates"
 				]
+			},
+			{
+				"Favor": "Despised",
+				"Type": "Training"
 			}
 		]
 	},
@@ -1845,7 +1902,7 @@
 		"AreaName": "AreaSerbule2",
 		"Desc": "Studying a book",
 		"Name": "Cleo Conyer",
-		"Pos": "x:680.872986 y:101.242996 z:2560.708008",
+		"Pos": "x:680.872986 y:101.316727 z:2560.708008",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -2155,8 +2212,7 @@
 				"Favor": "Despised",
 				"Skills": [
 					"Psychology",
-					"Alchemy",
-					"Unknown"
+					"Alchemy"
 				],
 				"Type": "Training",
 				"Unlocks": [
@@ -2283,7 +2339,7 @@
 		"AreaName": "AreaRahu",
 		"Desc": "Greasy haired and smiling widely.",
 		"Name": "Daniel Murderdark",
-		"Pos": "x:199.669998 y:10.08 z:378.75",
+		"Pos": "x:199.669998 y:10.132238 z:378.75",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -2343,7 +2399,7 @@
 		"AreaName": "AreaRahu",
 		"Desc": "Daniel Murderdark's Minion",
 		"Name": "Skeleton Death Shepherd",
-		"Pos": "x:200.378006 y:10.082 z:383.721008",
+		"Pos": "x:200.378006 y:10.132238 z:383.721008",
 		"Services": [
 			{
 				"Favor": "Despised",
@@ -2400,7 +2456,8 @@
 				],
 				"Type": "Training",
 				"Unlocks": [
-					"Comfortable"
+					"Comfortable",
+					"CloseFriends"
 				]
 			}
 		]
@@ -2447,7 +2504,7 @@
 			"SoulMates"
 		],
 		"Name": "Dhakmar",
-		"Pos": "x:189.270004 y:32.009998 z:80.209999",
+		"Pos": "x:189.27002 y:31.675472 z:80.209961",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -2669,15 +2726,38 @@
 		"Desc": "A bat!",
 		"Name": "Duke of Flapbule",
 		"Pos": "x:777.091125 y:52.098984 z:943.312927",
+		"Preferences": [
+			{
+				"Desire": "Like",
+				"Keywords": [
+					"Equipment",
+					"SkillPrereq:GiantBat"
+				],
+				"Name": "Bat Equipment",
+				"Pref": 1
+			},
+			{
+				"Desire": "Like",
+				"Keywords": [
+					"Equipment",
+					"SkillPrereq:SpiritFox"
+				],
+				"Name": "Spirit Fox Equipment",
+				"Pref": 1
+			}
+		],
 		"Services": [
 			{
 				"Favor": "Despised",
 				"Skills": [
 					"GiantBat",
-					"Unknown",
-					"SpiritFox"
+					"Unknown"
 				],
-				"Type": "Training"
+				"Type": "Training",
+				"Unlocks": [
+					"Comfortable",
+					"CloseFriends"
+				]
 			}
 		]
 	},
@@ -2686,7 +2766,7 @@
 		"AreaName": "AreaSerbule2",
 		"Desc": "Middle-aged and hardy",
 		"Name": "Durstin Tallow",
-		"Pos": "x:686.736023 y:101.235001 z:2538.074951",
+		"Pos": "x:686.736023 y:101.316727 z:2538.074951",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -3206,7 +3286,7 @@
 		"AreaName": "AreaCasino",
 		"Desc": "Elegant, young, and tired",
 		"Name": "Eveline Rastin",
-		"Pos": "x:17.129999 y:4.5 z:174.419998",
+		"Pos": "x:17.129999 y:4.592671 z:174.419998",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -3228,12 +3308,12 @@
 		"Services": [
 			{
 				"CapIncreases": [
-					"Despised:5000:Textiles,ClothEquipment,Art",
-					"Friends:10000:Textiles,ClothEquipment,Art",
-					"CloseFriends:20000:Textiles,ClothEquipment,Art",
-					"BestFriends:40000:Textiles,ClothEquipment,Art",
-					"LikeFamily:50000:Textiles,ClothEquipment,Art",
-					"SoulMates:60000:Textiles,ClothEquipment,Art"
+					"Despised:5000:Textiles,ClothArmor,Artwork",
+					"Friends:10000:Textiles,ClothArmor,Artwork",
+					"CloseFriends:20000:Textiles,ClothArmor,Artwork",
+					"BestFriends:40000:Textiles,ClothArmor,Artwork",
+					"LikeFamily:50000:Textiles,ClothArmor,Artwork",
+					"SoulMates:60000:Textiles,ClothArmor,Artwork"
 				],
 				"Favor": "Despised",
 				"Type": "Store"
@@ -3485,7 +3565,8 @@
 			{
 				"Favor": "Despised",
 				"Skills": [
-					"Geology"
+					"Geology",
+					"Gadgeteering"
 				],
 				"Type": "Training"
 			}
@@ -3588,12 +3669,12 @@
 		"Services": [
 			{
 				"CapIncreases": [
-					"Despised:5000:Textiles,ClothEquipment,Art",
-					"Friends:10000:Textiles,ClothEquipment,Art",
-					"CloseFriends:20000:Textiles,ClothEquipment,Art",
-					"BestFriends:40000:Textiles,ClothEquipment,Art",
-					"LikeFamily:50000:Textiles,ClothEquipment,Art",
-					"SoulMates:60000:Textiles,ClothEquipment,Art"
+					"Despised:5000:Textiles,ClothArmor,Artwork",
+					"Friends:10000:Textiles,ClothArmor,Artwork",
+					"CloseFriends:20000:Textiles,ClothArmor,Artwork",
+					"BestFriends:40000:Textiles,ClothArmor,Artwork",
+					"LikeFamily:50000:Textiles,ClothArmor,Artwork",
+					"SoulMates:60000:Textiles,ClothArmor,Artwork"
 				],
 				"Favor": "Despised",
 				"Type": "Store"
@@ -3787,6 +3868,13 @@
 		"AreaFriendlyName": "Ilmari Desert",
 		"AreaName": "AreaDesert1",
 		"Desc": "She seems annoyed.",
+		"ItemGifts": [
+			"Comfortable",
+			"Friends",
+			"CloseFriends",
+			"BestFriends",
+			"LikeFamily"
+		],
 		"Name": "Firaki",
 		"Pos": "x:-1176.515991 y:127.425179 z:-454.148987",
 		"Preferences": [
@@ -4071,6 +4159,17 @@
 		"Desc": "A solemn woman with haunted, puffy eyes",
 		"Name": "Fransesca Muradrake",
 		"Pos": "x:730.817993 y:45.273998 z:841.812012",
+		"Preferences": [
+			{
+				"Desire": "Like",
+				"Keywords": [
+					"Equipment",
+					"SkillPrereq:Necromancy"
+				],
+				"Name": "Necromancy Equipment",
+				"Pref": 1
+			}
+		],
 		"Services": [
 			{
 				"Favor": "Despised",
@@ -4090,7 +4189,7 @@
 			"LikeFamily"
 		],
 		"Name": "Furlak",
-		"Pos": "x:124.260002 y:10.31 z:311.583008",
+		"Pos": "x:124.260002 y:10.359282 z:311.600006",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -4141,7 +4240,7 @@
 		"AreaName": "AreaStatehelmCaves",
 		"Desc": "Fuzzy",
 		"Name": "Fuzzlebun",
-		"Pos": "x:779.786987 y:0.0 z:600.136414",
+		"Pos": "x:-978.628296 y:0.0 z:599.688416",
 		"Preferences": [
 			{
 				"Desire": "Like",
@@ -4149,7 +4248,7 @@
 					"RabbitFuel"
 				],
 				"Name": "Rabbit Fuel",
-				"Pref": 1
+				"Pref": 2
 			}
 		],
 		"Services": [
@@ -4340,7 +4439,7 @@
 		"AreaName": "AreaSerbule2",
 		"Desc": "Seems to be meditating.",
 		"Name": "Gershok",
-		"Pos": "x:1707.310059 y:25.132931 z:2057.590088",
+		"Pos": "x:1707.310059 y:25.047773 z:2057.590088",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -4571,7 +4670,7 @@
 		"AreaName": "AreaPlanes",
 		"Desc": "A cerebral goblin.",
 		"Name": "Gonchakal",
-		"Pos": "x:2001.969971 y:102.07 z:132.470001"
+		"Pos": "x:2002.792603 y:102.067825 z:130.393127"
 	},
 	"NPC_Gorvessa": {
 		"AreaFriendlyName": "Hogan's Basement",
@@ -4898,9 +4997,9 @@
 	"NPC_Hamilton": {
 		"AreaFriendlyName": "Statehelm Sewers",
 		"AreaName": "AreaStatehelmCaves",
-		"Desc": "A no-nonse boar",
+		"Desc": "A no-nonsense boar",
 		"Name": "Hamilton",
-		"Pos": "x:779.497009 y:0.0 z:587.544983",
+		"Pos": "x:-975.502991 y:0.0 z:587.544983",
 		"Preferences": [
 			{
 				"Desire": "Like",
@@ -4912,6 +5011,18 @@
 			}
 		],
 		"Services": [
+			{
+				"CapIncreases": [
+					"Despised:4000",
+					"Friends:4800",
+					"CloseFriends:5600",
+					"BestFriends:6400",
+					"LikeFamily:7200",
+					"SoulMates:8000"
+				],
+				"Favor": "Despised",
+				"Type": "Store"
+			},
 			{
 				"Favor": "Despised",
 				"Skills": [
@@ -5192,7 +5303,7 @@
 		"AreaName": "AreaRahu",
 		"Desc": "Constantly taking notes",
 		"Name": "Hirochi the Booklord",
-		"Pos": "x:166.050003 y:11.09 z:329.5",
+		"Pos": "x:166.050003 y:11.13938 z:329.5",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -5372,7 +5483,7 @@
 		"AreaName": "AreaRahu",
 		"Desc": "He smiles and squints at you.",
 		"Name": "Ichin the Ice Master",
-		"Pos": "x:148.979996 y:16.27 z:469.070007",
+		"Pos": "x:148.979996 y:16.323586 z:469.070007",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -5720,7 +5831,7 @@
 			"Friends"
 		],
 		"Name": "Jaime Fatholm",
-		"Pos": "x:688.213989 y:101.245003 z:2569.154053",
+		"Pos": "x:688.326538 y:101.316727 z:2569.491455",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -5900,10 +6011,7 @@
 				"Skills": [
 					"Carpentry"
 				],
-				"Type": "Training",
-				"Unlocks": [
-					"Neutral"
-				]
+				"Type": "Training"
 			}
 		]
 	},
@@ -5912,18 +6020,7 @@
 		"AreaName": "AreaStatehelm",
 		"Desc": "Pretending that he hasn't noticed you.",
 		"Name": "Jarmanger",
-		"Pos": "x:596.669983 y:75.260719 z:846.664001",
-		"Services": [
-			{
-				"Favor": "Despised",
-				"Skills": [
-					"Geology",
-					"SigilScripting",
-					"Vampirism"
-				],
-				"Type": "Training"
-			}
-		]
+		"Pos": "x:596.669983 y:75.260719 z:846.664001"
 	},
 	"NPC_Jaw": {
 		"AreaFriendlyName": "Myconian Caverns",
@@ -6014,6 +6111,7 @@
 			{
 				"Favor": "Despised",
 				"Skills": [
+					"Textiles",
 					"Tailoring"
 				],
 				"Type": "Training",
@@ -6401,6 +6499,10 @@
 		],
 		"Services": [
 			{
+				"Favor": "Despised",
+				"Type": "Barter"
+			},
+			{
 				"CapIncreases": [
 					"Despised:5000:Tool,Blacksmithing,Gadgeteering,Gizmo",
 					"Friends:25000:Tool,Blacksmithing,Gadgeteering,Gizmo",
@@ -6472,18 +6574,19 @@
 				"Pref": 6
 			},
 			{
-				"Desire": "Like",
+				"Desire": "Love",
 				"Keywords": [
-					"PreparedFood"
+					"FishPetPiece"
 				],
-				"Name": "Prepared Food",
-				"Pref": 0.2
+				"Name": "Spirit Pet Chunks",
+				"Pref": 3
 			}
 		],
 		"Services": [
 			{
 				"Favor": "Despised",
 				"Skills": [
+					"Angling",
 					"Fishing",
 					"Cooking"
 				],
@@ -6599,8 +6702,14 @@
 		"AreaFriendlyName": "Ilmari Desert",
 		"AreaName": "AreaDesert1",
 		"Desc": "Checking on some plants.",
+		"ItemGifts": [
+			"CloseFriends",
+			"BestFriends",
+			"LikeFamily",
+			"SoulMates"
+		],
 		"Name": "Kelim",
-		"Pos": "x:-1134.391968 y:127.253525 z:-487.440002",
+		"Pos": "x:-1134.391968 y:126.948402 z:-487.439941",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -6655,7 +6764,7 @@
 		"AreaName": "AreaCasino",
 		"Desc": "A dashing insect",
 		"Name": "Kib the Unkillable",
-		"Pos": "x:2.59 y:4.5 z:182.794998",
+		"Pos": "x:2.59 y:4.592671 z:182.794998",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -6895,7 +7004,7 @@
 		"AreaName": "AreaRahu",
 		"Desc": "He grimaces as he works on a weird device.",
 		"Name": "Kohan",
-		"Pos": "x:208.401001 y:10.452 z:351.450989",
+		"Pos": "x:208.401001 y:10.501607 z:351.450989",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -7027,14 +7136,14 @@
 		"AreaName": "AreaCasino",
 		"Desc": "Gambling and watching people",
 		"Name": "Lady Alethina",
-		"Pos": "x:16.271 y:4.5 z:70.660004"
+		"Pos": "x:16.271 y:4.592671 z:70.660004"
 	},
 	"NPC_LadyWindsong": {
 		"AreaFriendlyName": "Rahu",
 		"AreaName": "AreaRahu",
 		"Desc": "It's a bird.",
 		"Name": "Lady Windsong",
-		"Pos": "x:229.330002 y:10.0 z:448.019989",
+		"Pos": "x:229.330017 y:9.356282 z:448.02002",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -7189,7 +7298,7 @@
 		"AreaName": "AreaSerbule2",
 		"Desc": "Young, cheerful, and wary.",
 		"Name": "Lana Songtree",
-		"Pos": "x:688.801025 y:101.237 z:2544.851074",
+		"Pos": "x:688.801025 y:101.316727 z:2544.851074",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -7425,12 +7534,12 @@
 			{
 				"CapIncreases": [
 					"Despised:500",
-					"Despised:2500:Food,Edible,Meat,Dairy,Vegetable,Fruit,CookingIngredient",
-					"Friends:5000:Food,Edible,Meat,Dairy,Vegetable,Fruit,CookingIngredient",
-					"CloseFriends:10000:Food,Edible,Meat,Dairy,Vegetable,Fruit,CookingIngredient",
-					"BestFriends:20000:Food,Edible,Meat,Dairy,Vegetable,Fruit,CookingIngredient",
-					"LikeFamily:40000:Food,Edible,Meat,Dairy,Vegetable,Fruit,CookingIngredient",
-					"SoulMates:65000:Food,Edible,Meat,Dairy,Vegetable,Fruit,CookingIngredient"
+					"Despised:2500:Food,Edible,Meat,DairyDish,Vegetable,Fruit,CookingIngredient",
+					"Friends:5000:Food,Edible,Meat,DairyDish,Vegetable,Fruit,CookingIngredient",
+					"CloseFriends:10000:Food,Edible,Meat,DairyDish,Vegetable,Fruit,CookingIngredient",
+					"BestFriends:20000:Food,Edible,Meat,DairyDish,Vegetable,Fruit,CookingIngredient",
+					"LikeFamily:40000:Food,Edible,Meat,DairyDish,Vegetable,Fruit,CookingIngredient",
+					"SoulMates:65000:Food,Edible,Meat,DairyDish,Vegetable,Fruit,CookingIngredient"
 				],
 				"Favor": "Despised",
 				"Type": "Store"
@@ -7693,7 +7802,10 @@
 				"Type": "Training",
 				"Unlocks": [
 					"Comfortable",
-					"Friends"
+					"Friends",
+					"CloseFriends",
+					"BestFriends",
+					"LikeFamily"
 				]
 			}
 		]
@@ -7852,7 +7964,7 @@
 		"AreaName": "AreaDesert1",
 		"Desc": "A scary-looking dog",
 		"Name": "Lumpfuzz",
-		"Pos": "x:-1198.829956 y:126.720161 z:-493.670013",
+		"Pos": "x:-1198.829956 y:126.494537 z:-493.670044",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -7906,7 +8018,7 @@
 			"SoulMates"
 		],
 		"Name": "Makara",
-		"Pos": "x:529.01001 y:176.680115 z:608.797974",
+		"Pos": "x:529.01001 y:176.652496 z:608.797974",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -8061,7 +8173,7 @@
 		"AreaName": "AreaCasino",
 		"Desc": "Did that mantis just wink at you?",
 		"Name": "Mandibles",
-		"Pos": "x:92.849998 y:4.5 z:76.050003",
+		"Pos": "x:92.849998 y:4.592671 z:76.050003",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -8146,7 +8258,7 @@
 		"AreaName": "AreaSerbule2",
 		"Desc": "An older human",
 		"Name": "Baroness Marith Felgard",
-		"Pos": "x:615.22998 y:39.580002 z:1770.280029",
+		"Pos": "x:615.22998 y:39.48843 z:1770.279907",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -8333,7 +8445,6 @@
 				"Favor": "Despised",
 				"Skills": [
 					"Carpentry",
-					"Tanning",
 					"Fletching"
 				],
 				"Type": "Training",
@@ -8427,7 +8538,7 @@
 		"AreaName": "AreaSerbule2",
 		"Desc": "Performing breathing exercises",
 		"Name": "Merriana",
-		"Pos": "x:504.069214 y:47.829529 z:1275.174805",
+		"Pos": "x:504.069214 y:47.916698 z:1275.174805",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -8466,7 +8577,7 @@
 	"NPC_MichaelIrasce": {
 		"AreaFriendlyName": "Statehelm",
 		"AreaName": "AreaStatehelm",
-		"Desc": "Boostore Owner",
+		"Desc": "Bookstore Owner",
 		"Name": "Michael Irasce",
 		"Pos": "x:615.265991 y:67.461998 z:1149.11499",
 		"Services": [
@@ -9108,7 +9219,7 @@
 		"AreaName": "AreaRahu",
 		"Desc": "Cooking something smelly.",
 		"Name": "Nishika",
-		"Pos": "x:122.443001 y:10.309 z:332.734009",
+		"Pos": "x:122.443001 y:10.359282 z:332.734009",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -9206,7 +9317,7 @@
 		"AreaName": "AreaDesert1",
 		"Desc": "Preoccupied with his thoughts.",
 		"Name": "Nissim",
-		"Pos": "x:-1216.380005 y:127.022705 z:-420.160004",
+		"Pos": "x:-1216.380005 y:126.839966 z:-420.160156",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -9327,6 +9438,32 @@
 					"LikeFamily",
 					"Comfortable"
 				]
+			}
+		]
+	},
+	"NPC_NolanColdsteel": {
+		"AreaFriendlyName": "Statehelm",
+		"AreaName": "AreaStatehelm",
+		"Desc": "Shield Artisan",
+		"Name": "Nolan Coldsteel",
+		"Pos": "x:675.003601 y:60.722466 z:1149.082764",
+		"Preferences": [
+			{
+				"Desire": "Love",
+				"Keywords": [
+					"ShieldwrightRecipe"
+				],
+				"Name": "Shieldwright Recipes",
+				"Pref": 2
+			}
+		],
+		"Services": [
+			{
+				"Favor": "Despised",
+				"Skills": [
+					"Shieldwright"
+				],
+				"Type": "Training"
 			}
 		]
 	},
@@ -9509,7 +9646,7 @@
 		"AreaName": "AreaCasino",
 		"Desc": "Is he angry? Hard to say",
 		"Name": "Otis",
-		"Pos": "x:-0.65 y:4.5 z:180.740005",
+		"Pos": "x:-0.65 y:4.592671 z:180.740005",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -9596,6 +9733,7 @@
 				"Favor": "Despised",
 				"Skills": [
 					"Druid",
+					"Unknown",
 					"Deer"
 				],
 				"Type": "Training",
@@ -9611,7 +9749,7 @@
 		"AreaName": "AreaDesert1",
 		"Desc": "Smells like horse.",
 		"Name": "Pasha",
-		"Pos": "x:-1207.838989 y:126.850052 z:-436.440002",
+		"Pos": "x:-1207.838989 y:126.79776 z:-436.439819",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -9680,7 +9818,7 @@
 		"AreaName": "AreaSerbule2",
 		"Desc": "He looks angry and tired.",
 		"Name": "Paul Vaughn",
-		"Pos": "x:712.60199 y:103.400002 z:2501.072998",
+		"Pos": "x:712.60199 y:103.528542 z:2501.072998",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -9835,7 +9973,8 @@
 					"Staff",
 					"Shield",
 					"Knife",
-					"ArmorPatching"
+					"ArmorPatching",
+					"SituationalAwareness"
 				],
 				"Type": "Training",
 				"Unlocks": [
@@ -9854,7 +9993,7 @@
 		"AreaName": "AreaRahu",
 		"Desc": "Confident in her skills.",
 		"Name": "Percussa",
-		"Pos": "x:137.470001 y:25.049999 z:114.220001",
+		"Pos": "x:137.470001 y:25.294292 z:114.220001",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -10092,11 +10231,6 @@
 			},
 			{
 				"Favor": "Despised",
-				"Skills": [
-					"Toolcrafting",
-					"FirstAid",
-					"ArmorPatching"
-				],
 				"Type": "Training"
 			},
 			{
@@ -10343,7 +10477,7 @@
 			"SoulMates"
 		],
 		"Name": "Qatik",
-		"Pos": "x:-21.959999 y:4.5 z:47.779999",
+		"Pos": "x:-21.959999 y:4.592671 z:47.779999",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -10385,12 +10519,19 @@
 			}
 		]
 	},
+	"NPC_QueenRavaxis": {
+		"AreaFriendlyName": "Red Wing Casino",
+		"AreaName": "AreaCasino",
+		"Desc": "A large mantis",
+		"Name": "Queen Ravaxis",
+		"Pos": "x:-88.197731 y:4.685079 z:43.318447"
+	},
 	"NPC_Ragabir": {
 		"AreaFriendlyName": "Red Wing Casino",
 		"AreaName": "AreaCasino",
 		"Desc": "Squinting at a gemstone.",
 		"Name": "Ragabir",
-		"Pos": "x:25.610001 y:4.5 z:47.029999",
+		"Pos": "x:25.610001 y:4.592671 z:47.029999",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -10565,7 +10706,7 @@
 			"CloseFriends"
 		],
 		"Name": "Rappanel",
-		"Pos": "x:689.640015 y:101.239998 z:2552.179932",
+		"Pos": "x:689.640015 y:101.316727 z:2552.179932",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -10621,6 +10762,13 @@
 		"AreaFriendlyName": "Kur Mountains",
 		"AreaName": "AreaKurMountains",
 		"Desc": "He is meditating quietly.",
+		"ItemGifts": [
+			"Comfortable",
+			"Friends",
+			"CloseFriends",
+			"BestFriends",
+			"LikeFamily"
+		],
 		"Name": "Ratuk the Thinker",
 		"Pos": "x:3492.01001 y:215.742996 z:1327.403564",
 		"Preferences": [
@@ -10837,7 +10985,8 @@
 				"Favor": "Despised",
 				"Skills": [
 					"Glassblowing",
-					"Geology"
+					"Geology",
+					"Toolcrafting"
 				],
 				"Type": "Training"
 			}
@@ -10941,6 +11090,9 @@
 		"Pos": "x:-966.675781 y:-3.5152 z:9.308",
 		"Services": [
 			{
+				"CapIncreases": [
+					"Despised:2000"
+				],
 				"Favor": "Despised",
 				"Type": "Store"
 			}
@@ -11031,7 +11183,7 @@
 		"AreaName": "AreaCasino",
 		"Desc": "Royal Assistant",
 		"Name": "Riston",
-		"Pos": "x:-91.003998 y:4.5 z:67.473",
+		"Pos": "x:-91.003998 y:4.592671 z:67.473",
 		"Services": [
 			{
 				"Favor": "Despised",
@@ -11401,7 +11553,7 @@
 		"AreaName": "AreaSerbule2",
 		"Desc": "She seems friendly",
 		"Name": "Sammie Grimspine",
-		"Pos": "x:462.877014 y:67.625 z:1596.859009",
+		"Pos": "x:462.877014 y:67.713104 z:1596.859009",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -11466,7 +11618,7 @@
 		"AreaName": "AreaDesert1",
 		"Desc": "She's studying something.",
 		"Name": "The Sand Seer",
-		"Pos": "x:-1173.209961 y:126.88662 z:-405.640015",
+		"Pos": "x:-1173.209961 y:126.942963 z:-405.640015",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -11594,6 +11746,13 @@
 		"AreaFriendlyName": "Ilmari Desert",
 		"AreaName": "AreaDesert1",
 		"Desc": "Smiling broadly and humming.",
+		"ItemGifts": [
+			"Friends",
+			"CloseFriends",
+			"BestFriends",
+			"LikeFamily",
+			"SoulMates"
+		],
 		"Name": "Selaxi",
 		"Pos": "x:-1213.988037 y:126.927002 z:-445.569",
 		"Preferences": [
@@ -11693,6 +11852,65 @@
 			}
 		]
 	},
+	"NPC_SelfDestruct": {
+		"AreaFriendlyName": "Existential Planes",
+		"AreaName": "AreaPlanes",
+		"Desc": "Is he angry? Hard to say",
+		"Name": "Otis",
+		"Preferences": [
+			{
+				"Desire": "Love",
+				"Keywords": [
+					"MeatDish"
+				],
+				"Name": "Meat-Heavy Prepared Meals",
+				"Pref": 2
+			},
+			{
+				"Desire": "Love",
+				"Keywords": [
+					"Club"
+				],
+				"Name": "Clubs",
+				"Pref": 2
+			},
+			{
+				"Desire": "Love",
+				"Keywords": [
+					"Hammer"
+				],
+				"Name": "Hammers",
+				"Pref": 1.5
+			}
+		],
+		"Services": [
+			{
+				"CapIncreases": [
+					"Despised:2000",
+					"Friends:2500",
+					"CloseFriends:3000",
+					"BestFriends:3500",
+					"LikeFamily:4000",
+					"SoulMates:4500"
+				],
+				"Favor": "Despised",
+				"Type": "Store"
+			},
+			{
+				"Favor": "Friends",
+				"ItemTypes": [
+					"Hammer"
+				],
+				"Type": "Consignment",
+				"Unlocks": [
+					"CloseFriends",
+					"BestFriends",
+					"LikeFamily",
+					"SoulMates"
+				]
+			}
+		]
+	},
 	"NPC_Selphie": {
 		"AreaFriendlyName": "Serbule",
 		"AreaName": "AreaSerbule",
@@ -11744,7 +11962,8 @@
 				"Favor": "Friends",
 				"Skills": [
 					"Teleportation",
-					"Mentalism"
+					"Mentalism",
+					"Mycology"
 				],
 				"Type": "Training",
 				"Unlocks": [
@@ -11838,7 +12057,7 @@
 		"AreaFriendlyName": "Statehelm",
 		"AreaName": "AreaStatehelm",
 		"Desc": "A gaunt figure draped in dark robes.",
-		"Name": "Serreel",
+		"Name": "Sereel",
 		"Pos": "x:657.18219 y:49.721714 z:834.508057"
 	},
 	"NPC_Shala": {
@@ -11859,7 +12078,7 @@
 		"AreaName": "AreaRahu",
 		"Desc": "She's muttering to herself.",
 		"Name": "Sheyna",
-		"Pos": "x:144.078995 y:11.035 z:503.848999",
+		"Pos": "x:143.887085 y:15.772995 z:508.832123",
 		"Services": [
 			{
 				"Favor": "Despised",
@@ -11883,7 +12102,7 @@
 			"SoulMates"
 		],
 		"Name": "Shirogin",
-		"Pos": "x:215.494003 y:10.082 z:383.229004",
+		"Pos": "x:215.494003 y:10.132238 z:383.229004",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -12154,7 +12373,7 @@
 		"AreaName": "AreaTomb1",
 		"Desc": "Exhausted and perhaps delirious.",
 		"Name": "Sir Arif",
-		"Pos": "x:-213.672897 y:39.579914 z:-102.852325",
+		"Pos": "x:-213.672913 y:39.57991 z:-102.852325",
 		"Preferences": [
 			{
 				"Desire": "Hate",
@@ -12256,7 +12475,7 @@
 					"Shield",
 					"MinRarity:Epic"
 				],
-				"Name": "Epic Sheilds",
+				"Name": "Epic Shields",
 				"Pref": 1
 			}
 		],
@@ -12265,7 +12484,8 @@
 				"Favor": "Despised",
 				"Skills": [
 					"Sword",
-					"Shield"
+					"Shield",
+					"SituationalAwareness"
 				],
 				"Type": "Training",
 				"Unlocks": [
@@ -12280,7 +12500,7 @@
 		"AreaName": "AreaSerbule",
 		"Desc": "A frumpy man in resplendent armor.",
 		"Name": "Sir Coth",
-		"Pos": "x:1419.986938 y:45.011292 z:1666.283447",
+		"Pos": "x:1415.310059 y:45.09 z:1676.339966",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -12338,13 +12558,28 @@
 		"Desc": "A sharp-eyed archer",
 		"Name": "Sir Fisk",
 		"Pos": "x:889.306274 y:44.327724 z:830.779846",
+		"Preferences": [
+			{
+				"Desire": "Like",
+				"Keywords": [
+					"Equipment",
+					"Crossbow"
+				],
+				"Name": "Crossbows",
+				"Pref": 1
+			}
+		],
 		"Services": [
 			{
 				"Favor": "Despised",
 				"Skills": [
 					"Crossbow"
 				],
-				"Type": "Training"
+				"Type": "Training",
+				"Unlocks": [
+					"CloseFriends",
+					"Comfortable"
+				]
 			}
 		]
 	},
@@ -12385,7 +12620,7 @@
 		"AreaName": "AreaDesert1",
 		"Desc": "At attention, yet still lost in thought",
 		"Name": "Sir Johnson",
-		"Pos": "x:-1160.689941 y:126.868088 z:-412.640015",
+		"Pos": "x:-1160.689941 y:126.839966 z:-412.640137",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -12470,7 +12705,7 @@
 			"SoulMates"
 		],
 		"Name": "Sirine",
-		"Pos": "x:123.545998 y:12.077 z:412.140015",
+		"Pos": "x:123.545998 y:12.127376 z:412.140015",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -12581,6 +12816,70 @@
 			{
 				"Favor": "SoulMates",
 				"Type": "Storage"
+			}
+		]
+	},
+	"NPC_SmokeTail": {
+		"AreaFriendlyName": "Statehelm Sewers",
+		"AreaName": "AreaStatehelmCaves",
+		"Desc": "Smug",
+		"Name": "Smoke Tail",
+		"Pos": "x:-980.800171 y:0.0 z:577.850098",
+		"Preferences": [
+			{
+				"Desire": "Love",
+				"Keywords": [
+					"FoxtailFireRing"
+				],
+				"Name": "Fox-Tail Rings of Fire",
+				"Pref": 1
+			}
+		],
+		"Services": [
+			{
+				"Favor": "Despised",
+				"Skills": [
+					"SpiritFox",
+					"FireMagic",
+					"JewelryCrafting"
+				],
+				"Type": "Training",
+				"Unlocks": [
+					"Comfortable",
+					"CloseFriends"
+				]
+			}
+		]
+	},
+	"NPC_Solata": {
+		"AreaFriendlyName": "Sun Vale",
+		"AreaName": "AreaSunVale",
+		"Desc": "Watching you casually",
+		"Name": "Solata",
+		"Pos": "x:1614.386353 y:38.054253 z:1025.606445",
+		"Services": [
+			{
+				"AdditionalUnlocks": [
+					"Comfortable",
+					"Friends",
+					"CloseFriends",
+					"BestFriends"
+				],
+				"Favor": "Despised",
+				"Type": "Barter"
+			},
+			{
+				"Favor": "Despised",
+				"Skills": [
+					"Swimming",
+					"FireMagic",
+					"WeatherWitching",
+					"Warden"
+				],
+				"Type": "Training",
+				"Unlocks": [
+					"Comfortable"
+				]
 			}
 		]
 	},
@@ -12934,7 +13233,7 @@
 		"AreaName": "AreaSerbule2",
 		"Desc": "It stares at you without expression",
 		"Name": "Stables Golem",
-		"Pos": "x:657.219971 y:99.309998 z:2500.550049",
+		"Pos": "x:657.219971 y:99.500999 z:2500.550049",
 		"Services": [
 			{
 				"Favor": "Despised",
@@ -12980,7 +13279,11 @@
 				"Skills": [
 					"Priest"
 				],
-				"Type": "Training"
+				"Type": "Training",
+				"Unlocks": [
+					"Comfortable",
+					"CloseFriends"
+				]
 			}
 		]
 	},
@@ -13271,6 +13574,19 @@
 			}
 		]
 	},
+	"NPC_SvenTheBleeder": {
+		"AreaFriendlyName": "Statehelm",
+		"AreaName": "AreaStatehelm",
+		"Desc": "Surveying the area theatrically",
+		"Name": "Sven the Bleeder",
+		"Pos": "x:238.622665 y:49.699997 z:1046.2146",
+		"Services": [
+			{
+				"Favor": "Despised",
+				"Type": "Barter"
+			}
+		]
+	},
 	"NPC_Syndra": {
 		"AreaFriendlyName": "Kur Mountains",
 		"AreaName": "AreaKurMountains",
@@ -13306,11 +13622,11 @@
 		"Services": [
 			{
 				"CapIncreases": [
-					"Despised:7500:Hide,Fur",
-					"Friends:15000:Hide,Fur",
-					"CloseFriends:25000:Hide,Fur",
-					"BestFriends:50000:Hide,Fur",
-					"LikeFamily:75000:Hide,Fur"
+					"Despised:7500:Skin,Fur",
+					"Friends:15000:Skin,Fur",
+					"CloseFriends:25000:Skin,Fur",
+					"BestFriends:50000:Skin,Fur",
+					"LikeFamily:75000:Skin,Fur"
 				],
 				"Favor": "Despised",
 				"Type": "Store"
@@ -13485,7 +13801,7 @@
 		"AreaName": "AreaCasino",
 		"Desc": "Attempting to look friendly",
 		"Name": "Tavilak",
-		"Pos": "x:20.030001 y:4.5 z:123.970001",
+		"Pos": "x:20.030001 y:4.627144 z:123.970001",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -14052,7 +14368,7 @@
 		"AreaName": "AreaSerbule2",
 		"Desc": "Studying the grass",
 		"Name": "Trasen",
-		"Pos": "x:517.64032 y:47.829525 z:1286.608154",
+		"Pos": "x:517.64032 y:47.916698 z:1286.608154",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -14239,7 +14555,7 @@
 		"AreaName": "AreaSerbule2",
 		"Desc": "Drunk and sad.",
 		"Name": "Tyler Green",
-		"Pos": "x:673.309998 y:101.239998 z:2562.899902",
+		"Pos": "x:673.309998 y:101.316727 z:2562.899902",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -14316,7 +14632,7 @@
 		"AreaName": "AreaRahu",
 		"Desc": "He snarls to himself as he works.",
 		"Name": "Ufkar",
-		"Pos": "x:161.554001 y:11.088 z:308.533997",
+		"Pos": "x:161.554001 y:11.137669 z:308.533997",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -14476,9 +14792,20 @@
 	"NPC_UnoraVeilmoor": {
 		"AreaFriendlyName": "Statehelm",
 		"AreaName": "AreaStatehelm",
-		"Desc": "A quiet, bookish Ice Mage, with a haunted look in her eyes.",
+		"Desc": "A bookish, haunted Ice Mage",
 		"Name": "Unora Veilmoor",
 		"Pos": "x:729.835022 y:45.279999 z:864.642029",
+		"Preferences": [
+			{
+				"Desire": "Like",
+				"Keywords": [
+					"Equipment",
+					"SkillPrereq:IceMagic"
+				],
+				"Name": "Ice Magic Equipment",
+				"Pref": 1
+			}
+		],
 		"Services": [
 			{
 				"Favor": "Despised",
@@ -14814,7 +15141,7 @@
 		"AreaName": "AreaCasino",
 		"Desc": "A glint of gold in his gray eyes",
 		"Name": "Willem Fangblade",
-		"Pos": "x:-17.49 y:4.5 z:178.309998",
+		"Pos": "x:-17.49 y:4.592671 z:178.309998",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -14934,7 +15261,7 @@
 		"AreaName": "AreaRahu",
 		"Desc": "Reading a book when nobody's looking",
 		"Name": "Wintria Irasce",
-		"Pos": "x:169.343994 y:11.089 z:324.355988",
+		"Pos": "x:169.343994 y:11.13938 z:324.355988",
 		"Preferences": [
 			{
 				"Desire": "Love",
@@ -15078,6 +15405,13 @@
 		"AreaFriendlyName": "Goblin Dungeon",
 		"AreaName": "AreaCave1",
 		"Desc": "It's writhing.",
+		"ItemGifts": [
+			"Comfortable",
+			"Friends",
+			"CloseFriends",
+			"BestFriends",
+			"LikeFamily"
+		],
 		"Name": "Yalox",
 		"Pos": "x:-274.919678 y:-126.00042 z:-936.426392",
 		"Preferences": [

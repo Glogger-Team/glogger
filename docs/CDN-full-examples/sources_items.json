@@ -25,6 +25,10 @@
 				"type": "Item"
 			},
 			{
+				"itemTypeId": 14185,
+				"type": "Item"
+			},
+			{
 				"itemTypeId": 15001,
 				"type": "Item"
 			},
@@ -230,6 +234,18 @@
 			},
 			{
 				"itemTypeId": 15211,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 15214,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 15215,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 15216,
 				"type": "Item"
 			},
 			{
@@ -469,7 +485,23 @@
 				"type": "Item"
 			},
 			{
+				"itemTypeId": 61102,
+				"type": "Item"
+			},
+			{
 				"itemTypeId": 6111,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61123,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61124,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61125,
 				"type": "Item"
 			},
 			{
@@ -477,7 +509,67 @@
 				"type": "Item"
 			},
 			{
+				"itemTypeId": 61151,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61152,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61153,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61154,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61155,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61156,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61157,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61158,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61159,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61160,
+				"type": "Item"
+			},
+			{
 				"itemTypeId": 6128,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61461,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61462,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61463,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61464,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 61465,
 				"type": "Item"
 			},
 			{
@@ -545,6 +637,10 @@
 			},
 			{
 				"npc": "SummonedCotton",
+				"type": "NpcGift"
+			},
+			{
+				"npc": "SummonedCucumber",
 				"type": "NpcGift"
 			},
 			{
@@ -1008,11 +1104,43 @@
 				"type": "Recipe"
 			},
 			{
+				"recipeId": 1296,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 1298,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 1299,
+				"type": "Recipe"
+			},
+			{
 				"recipeId": 1300,
 				"type": "Recipe"
 			},
 			{
 				"recipeId": 1303,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 1315,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 1316,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 1317,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 1318,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 1319,
 				"type": "Recipe"
 			},
 			{
@@ -1037,6 +1165,10 @@
 			},
 			{
 				"recipeId": 13209,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 1321,
 				"type": "Recipe"
 			},
 			{
@@ -1592,7 +1724,15 @@
 				"type": "Recipe"
 			},
 			{
+				"recipeId": 25686,
+				"type": "Recipe"
+			},
+			{
 				"recipeId": 26016,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 26023,
 				"type": "Recipe"
 			},
 			{
@@ -1793,6 +1933,14 @@
 			},
 			{
 				"recipeId": 464,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 465,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 466,
 				"type": "Recipe"
 			},
 			{
@@ -2176,6 +2324,10 @@
 				"type": "Recipe"
 			},
 			{
+				"recipeId": 7833,
+				"type": "Recipe"
+			},
+			{
 				"recipeId": 7841,
 				"type": "Recipe"
 			},
@@ -2189,6 +2341,26 @@
 			},
 			{
 				"recipeId": 7893,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 7906,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 7907,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 7908,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 7909,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 7910,
 				"type": "Recipe"
 			},
 			{
@@ -2293,6 +2465,10 @@
 				"type": "Recipe"
 			},
 			{
+				"recipeId": 906,
+				"type": "Recipe"
+			},
+			{
 				"npc": "NPC_Yetta",
 				"type": "Vendor"
 			}
@@ -2331,6 +2507,10 @@
 			},
 			{
 				"itemTypeId": 14074,
+				"type": "Item"
+			},
+			{
+				"itemTypeId": 1416,
 				"type": "Item"
 			},
 			{
@@ -3292,7 +3472,20 @@
 		"entries": [ ]
 	},
 	"item_10120": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_ClassicJim",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_10121": {
+		"entries": [
+			{
+				"npc": "NPC_ClassicJim",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_1013": {
 		"entries": [ ]
@@ -3487,6 +3680,11 @@
 	"item_10261": {
 		"entries": [
 			{
+				"hangOutId": 24105,
+				"npc": "NPC_TheFloriculturist",
+				"type": "HangOut"
+			},
+			{
 				"npc": "SummonedFlax",
 				"type": "NpcGift"
 			}
@@ -3664,6 +3862,10 @@
 	"item_10316": {
 		"entries": [
 			{
+				"npc": "NPC_Gossamyr",
+				"type": "NpcGift"
+			},
+			{
 				"npc": "SummonedFlower16",
 				"type": "NpcGift"
 			}
@@ -3703,6 +3905,10 @@
 				"hangOutId": 24101,
 				"npc": "NPC_TheFloriculturist",
 				"type": "HangOut"
+			},
+			{
+				"npc": "NPC_Gossamyr",
+				"type": "NpcGift"
 			},
 			{
 				"npc": "NPC_TheFloriculturist",
@@ -3963,6 +4169,10 @@
 	"item_10517": {
 		"entries": [
 			{
+				"npc": "NPC_Tamilla",
+				"type": "NpcGift"
+			},
+			{
 				"recipeId": 9517,
 				"type": "Recipe"
 			}
@@ -3978,6 +4188,10 @@
 	},
 	"item_10519": {
 		"entries": [
+			{
+				"npc": "NPC_Tamilla",
+				"type": "NpcGift"
+			},
 			{
 				"npc": "NPC_TheFloriculturist",
 				"type": "NpcGift"
@@ -4437,6 +4651,10 @@
 	"item_10672": {
 		"entries": [
 			{
+				"questId": 45351,
+				"type": "Quest"
+			},
+			{
 				"recipeId": 9672,
 				"type": "Recipe"
 			}
@@ -4453,6 +4671,10 @@
 	"item_10674": {
 		"entries": [
 			{
+				"questId": 45354,
+				"type": "Quest"
+			},
+			{
 				"recipeId": 9674,
 				"type": "Recipe"
 			}
@@ -4468,6 +4690,10 @@
 	},
 	"item_10676": {
 		"entries": [
+			{
+				"questId": 45357,
+				"type": "Quest"
+			},
 			{
 				"recipeId": 9676,
 				"type": "Recipe"
@@ -4761,6 +4987,10 @@
 				"type": "NpcGift"
 			},
 			{
+				"questId": 45352,
+				"type": "Quest"
+			},
+			{
 				"recipeId": 9772,
 				"type": "Recipe"
 			}
@@ -4777,6 +5007,10 @@
 	"item_10776": {
 		"entries": [
 			{
+				"questId": 45356,
+				"type": "Quest"
+			},
+			{
 				"recipeId": 9776,
 				"type": "Recipe"
 			}
@@ -4792,6 +5026,10 @@
 	},
 	"item_10779": {
 		"entries": [
+			{
+				"questId": 45360,
+				"type": "Quest"
+			},
 			{
 				"recipeId": 9779,
 				"type": "Recipe"
@@ -4890,6 +5128,30 @@
 		"entries": [
 			{
 				"recipeId": 9819,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_10831": {
+		"entries": [
+			{
+				"recipeId": 9831,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_10832": {
+		"entries": [
+			{
+				"recipeId": 9832,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_10833": {
+		"entries": [
+			{
+				"recipeId": 9833,
 				"type": "Recipe"
 			}
 		]
@@ -6392,6 +6654,10 @@
 				"type": "Barter"
 			},
 			{
+				"npc": "NPC_ChancellorAlgest",
+				"type": "NpcGift"
+			},
+			{
 				"npc": "NPC_Hulon",
 				"type": "NpcGift"
 			},
@@ -6449,6 +6715,10 @@
 			},
 			{
 				"questId": 29239,
+				"type": "Quest"
+			},
+			{
+				"questId": 29384,
 				"type": "Quest"
 			},
 			{
@@ -6593,6 +6863,18 @@
 			},
 			{
 				"questId": 29602,
+				"type": "Quest"
+			},
+			{
+				"questId": 29751,
+				"type": "Quest"
+			},
+			{
+				"questId": 29781,
+				"type": "Quest"
+			},
+			{
+				"questId": 29782,
 				"type": "Quest"
 			},
 			{
@@ -6791,6 +7073,10 @@
 	},
 	"item_1176": {
 		"entries": [
+			{
+				"itemTypeId": 1480,
+				"type": "Item"
+			},
 			{
 				"questId": 21502,
 				"type": "Quest"
@@ -7009,6 +7295,9 @@
 	"item_12007": {
 		"entries": [ ]
 	},
+	"item_12008": {
+		"entries": [ ]
+	},
 	"item_1201": {
 		"entries": [ ]
 	},
@@ -7035,6 +7324,9 @@
 		"entries": [ ]
 	},
 	"item_12034": {
+		"entries": [ ]
+	},
+	"item_12035": {
 		"entries": [ ]
 	},
 	"item_1204": {
@@ -7385,11 +7677,51 @@
 			}
 		]
 	},
+	"item_12137": {
+		"entries": [
+			{
+				"itemTypeId": 12008,
+				"type": "Item"
+			}
+		]
+	},
+	"item_12138": {
+		"entries": [
+			{
+				"itemTypeId": 12008,
+				"type": "Item"
+			}
+		]
+	},
+	"item_12139": {
+		"entries": [
+			{
+				"itemTypeId": 12008,
+				"type": "Item"
+			}
+		]
+	},
 	"item_1214": {
 		"entries": [
 			{
 				"npc": "NPC_Shala",
 				"type": "Barter"
+			}
+		]
+	},
+	"item_12140": {
+		"entries": [
+			{
+				"itemTypeId": 12008,
+				"type": "Item"
+			}
+		]
+	},
+	"item_12141": {
+		"entries": [
+			{
+				"itemTypeId": 12008,
+				"type": "Item"
 			}
 		]
 	},
@@ -7405,7 +7737,12 @@
 		"entries": [ ]
 	},
 	"item_1219": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "AnimalPoop",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_122": {
 		"entries": [ ]
@@ -7654,6 +7991,54 @@
 			}
 		]
 	},
+	"item_12321": {
+		"entries": [
+			{
+				"itemTypeId": 12035,
+				"type": "Item"
+			}
+		]
+	},
+	"item_12322": {
+		"entries": [
+			{
+				"itemTypeId": 12035,
+				"type": "Item"
+			}
+		]
+	},
+	"item_12323": {
+		"entries": [
+			{
+				"itemTypeId": 12035,
+				"type": "Item"
+			}
+		]
+	},
+	"item_12324": {
+		"entries": [
+			{
+				"itemTypeId": 12035,
+				"type": "Item"
+			}
+		]
+	},
+	"item_12325": {
+		"entries": [
+			{
+				"itemTypeId": 12035,
+				"type": "Item"
+			}
+		]
+	},
+	"item_12326": {
+		"entries": [
+			{
+				"itemTypeId": 12035,
+				"type": "Item"
+			}
+		]
+	},
 	"item_1235": {
 		"entries": [
 			{
@@ -7756,8 +8141,19 @@
 			}
 		]
 	},
+	"item_12409": {
+		"entries": [ ]
+	},
 	"item_1241": {
 		"entries": [ ]
+	},
+	"item_12410": {
+		"entries": [
+			{
+				"npc": "NPC_Fenna",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_12411": {
 		"entries": [
@@ -8010,6 +8406,10 @@
 			},
 			{
 				"npc": "NPC_Shirogin",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_Hamilton",
 				"type": "Vendor"
 			},
 			{
@@ -8450,6 +8850,21 @@
 			}
 		]
 	},
+	"item_12597": {
+		"entries": [ ]
+	},
+	"item_12598": {
+		"entries": [
+			{
+				"npc": "NPC_Jerasen",
+				"type": "NpcGift"
+			},
+			{
+				"recipeId": 8564,
+				"type": "Recipe"
+			}
+		]
+	},
 	"item_126": {
 		"entries": [
 			{
@@ -8757,6 +9172,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_Hamilton",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Norbert",
 				"type": "Vendor"
 			},
@@ -8806,6 +9225,10 @@
 			},
 			{
 				"npc": "NPC_PaulVaughn",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_Hamilton",
 				"type": "Vendor"
 			},
 			{
@@ -8970,6 +9393,18 @@
 			}
 		]
 	},
+	"item_13106": {
+		"entries": [
+			{
+				"itemTypeId": 13156,
+				"type": "Item"
+			},
+			{
+				"npc": "NPC_MarraWoodwright",
+				"type": "NpcGift"
+			}
+		]
+	},
 	"item_1311": {
 		"entries": [ ]
 	},
@@ -8986,10 +9421,20 @@
 		"entries": [ ]
 	},
 	"item_13151": {
-		"entries": [ ]
+		"entries": [
+			{
+				"itemTypeId": 13181,
+				"type": "Item"
+			}
+		]
 	},
 	"item_13152": {
-		"entries": [ ]
+		"entries": [
+			{
+				"itemTypeId": 13182,
+				"type": "Item"
+			}
+		]
 	},
 	"item_13153": {
 		"entries": [ ]
@@ -8999,6 +9444,14 @@
 	},
 	"item_13155": {
 		"entries": [ ]
+	},
+	"item_13156": {
+		"entries": [
+			{
+				"npc": "NPC_MarraWoodwright",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_1316": {
 		"entries": [ ]
@@ -9013,6 +9466,20 @@
 				"type": "NpcGift"
 			}
 		]
+	},
+	"item_13181": {
+		"entries": [
+			{
+				"npc": "NPC_NolanColdsteel",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_13182": {
+		"entries": [ ]
+	},
+	"item_13183": {
+		"entries": [ ]
 	},
 	"item_1319": {
 		"entries": [ ]
@@ -9599,6 +10066,14 @@
 	"item_1339": {
 		"entries": [ ]
 	},
+	"item_134": {
+		"entries": [
+			{
+				"npc": "NPC_StevenPoplar",
+				"type": "Barter"
+			}
+		]
+	},
 	"item_1340": {
 		"entries": [ ]
 	},
@@ -10071,6 +10546,54 @@
 			{
 				"npc": "NPC_PuffyBen",
 				"type": "Barter"
+			},
+			{
+				"npc": "NPC_Orrrilund",
+				"type": "NpcGift"
+			},
+			{
+				"npc": "NPC_Solata",
+				"type": "NpcGift"
+			},
+			{
+				"questId": 29814,
+				"type": "Quest"
+			},
+			{
+				"questId": 29815,
+				"type": "Quest"
+			},
+			{
+				"questId": 29816,
+				"type": "Quest"
+			},
+			{
+				"questId": 29817,
+				"type": "Quest"
+			},
+			{
+				"questId": 29818,
+				"type": "Quest"
+			},
+			{
+				"questId": 29820,
+				"type": "Quest"
+			},
+			{
+				"questId": 29821,
+				"type": "Quest"
+			},
+			{
+				"questId": 29822,
+				"type": "Quest"
+			},
+			{
+				"questId": 29823,
+				"type": "Quest"
+			},
+			{
+				"questId": 29824,
+				"type": "Quest"
 			}
 		]
 	},
@@ -10163,6 +10686,78 @@
 	},
 	"item_1360": {
 		"entries": [ ]
+	},
+	"item_13601": {
+		"entries": [
+			{
+				"recipeId": 21131,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_13602": {
+		"entries": [
+			{
+				"recipeId": 21132,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_13603": {
+		"entries": [
+			{
+				"recipeId": 21133,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_13604": {
+		"entries": [
+			{
+				"recipeId": 21134,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_13605": {
+		"entries": [
+			{
+				"recipeId": 21135,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_13606": {
+		"entries": [
+			{
+				"recipeId": 21136,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_13607": {
+		"entries": [
+			{
+				"recipeId": 21137,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_13608": {
+		"entries": [
+			{
+				"recipeId": 21138,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_13609": {
+		"entries": [
+			{
+				"recipeId": 21139,
+				"type": "Recipe"
+			}
+		]
 	},
 	"item_1361": {
 		"entries": [ ]
@@ -10394,6 +10989,14 @@
 			{
 				"npc": "NPC_Wobbuk",
 				"type": "Barter"
+			},
+			{
+				"npc": "BarOfXogrite",
+				"type": "NpcGift"
+			},
+			{
+				"npc": "BarOfXogrite2",
+				"type": "NpcGift"
 			},
 			{
 				"npc": "StaticLootItem",
@@ -11522,6 +12125,10 @@
 				"type": "NpcGift"
 			},
 			{
+				"npc": "NPC_QueenRavaxis",
+				"type": "NpcGift"
+			},
+			{
 				"questId": 15304,
 				"type": "Quest"
 			},
@@ -11904,6 +12511,10 @@
 				"type": "Quest"
 			},
 			{
+				"questId": 45226,
+				"type": "Quest"
+			},
+			{
 				"questId": 45227,
 				"type": "Quest"
 			},
@@ -11972,6 +12583,10 @@
 				"type": "Quest"
 			},
 			{
+				"questId": 45244,
+				"type": "Quest"
+			},
+			{
 				"questId": 45246,
 				"type": "Quest"
 			},
@@ -12008,6 +12623,10 @@
 				"type": "Quest"
 			},
 			{
+				"questId": 45255,
+				"type": "Quest"
+			},
+			{
 				"questId": 45256,
 				"type": "Quest"
 			},
@@ -12033,6 +12652,10 @@
 			},
 			{
 				"questId": 45264,
+				"type": "Quest"
+			},
+			{
+				"questId": 45265,
 				"type": "Quest"
 			},
 			{
@@ -12629,6 +13252,9 @@
 	"item_14159": {
 		"entries": [ ]
 	},
+	"item_1416": {
+		"entries": [ ]
+	},
 	"item_14160": {
 		"entries": [ ]
 	},
@@ -12677,7 +13303,12 @@
 		"entries": [ ]
 	},
 	"item_14169": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_Pumza",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_1417": {
 		"entries": [ ]
@@ -12751,6 +13382,10 @@
 			{
 				"itemTypeId": 14176,
 				"type": "Item"
+			},
+			{
+				"npc": "NPC_Asparagus",
+				"type": "NpcGift"
 			}
 		]
 	},
@@ -12838,17 +13473,133 @@
 			}
 		]
 	},
+	"item_14185": {
+		"entries": [
+			{
+				"recipeId": 26023,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_14187": {
+		"entries": [
+			{
+				"npc": "StaticLootItemOutOfCombatOnly",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_14188": {
+		"entries": [ ]
+	},
+	"item_14189": {
+		"entries": [ ]
+	},
 	"item_1419": {
+		"entries": [ ]
+	},
+	"item_14190": {
+		"entries": [ ]
+	},
+	"item_14191": {
+		"entries": [ ]
+	},
+	"item_14192": {
+		"entries": [ ]
+	},
+	"item_14193": {
+		"entries": [ ]
+	},
+	"item_14194": {
+		"entries": [ ]
+	},
+	"item_14195": {
+		"entries": [ ]
+	},
+	"item_14196": {
+		"entries": [ ]
+	},
+	"item_14197": {
+		"entries": [ ]
+	},
+	"item_14198": {
+		"entries": [ ]
+	},
+	"item_14199": {
 		"entries": [ ]
 	},
 	"item_1420": {
 		"entries": [ ]
 	},
+	"item_14200": {
+		"entries": [ ]
+	},
+	"item_14201": {
+		"entries": [ ]
+	},
+	"item_14202": {
+		"entries": [ ]
+	},
+	"item_14203": {
+		"entries": [ ]
+	},
+	"item_14204": {
+		"entries": [ ]
+	},
+	"item_14205": {
+		"entries": [ ]
+	},
+	"item_14206": {
+		"entries": [ ]
+	},
+	"item_14207": {
+		"entries": [ ]
+	},
+	"item_14208": {
+		"entries": [ ]
+	},
+	"item_14209": {
+		"entries": [ ]
+	},
 	"item_1421": {
+		"entries": [ ]
+	},
+	"item_14210": {
+		"entries": [ ]
+	},
+	"item_14211": {
+		"entries": [ ]
+	},
+	"item_14212": {
+		"entries": [ ]
+	},
+	"item_14213": {
+		"entries": [ ]
+	},
+	"item_14214": {
+		"entries": [ ]
+	},
+	"item_14215": {
+		"entries": [ ]
+	},
+	"item_14216": {
+		"entries": [ ]
+	},
+	"item_14217": {
+		"entries": [ ]
+	},
+	"item_14218": {
+		"entries": [ ]
+	},
+	"item_14219": {
 		"entries": [ ]
 	},
 	"item_1422": {
 		"entries": [
+			{
+				"npc": "NPC_SvenTheBleeder",
+				"type": "Barter"
+			},
 			{
 				"questId": 91,
 				"type": "Quest"
@@ -12856,20 +13607,136 @@
 			{
 				"questId": 92,
 				"type": "Quest"
+			},
+			{
+				"questId": 93,
+				"type": "Quest"
+			},
+			{
+				"questId": 94,
+				"type": "Quest"
 			}
 		]
 	},
+	"item_14220": {
+		"entries": [ ]
+	},
+	"item_14221": {
+		"entries": [ ]
+	},
+	"item_14222": {
+		"entries": [ ]
+	},
+	"item_14223": {
+		"entries": [ ]
+	},
+	"item_14224": {
+		"entries": [ ]
+	},
+	"item_14225": {
+		"entries": [ ]
+	},
+	"item_14226": {
+		"entries": [ ]
+	},
+	"item_14227": {
+		"entries": [ ]
+	},
+	"item_14228": {
+		"entries": [ ]
+	},
+	"item_14229": {
+		"entries": [ ]
+	},
 	"item_1423": {
+		"entries": [ ]
+	},
+	"item_14230": {
+		"entries": [ ]
+	},
+	"item_14231": {
+		"entries": [ ]
+	},
+	"item_14232": {
+		"entries": [ ]
+	},
+	"item_14233": {
+		"entries": [ ]
+	},
+	"item_14234": {
+		"entries": [ ]
+	},
+	"item_14235": {
+		"entries": [ ]
+	},
+	"item_14236": {
+		"entries": [ ]
+	},
+	"item_14237": {
+		"entries": [ ]
+	},
+	"item_14238": {
+		"entries": [ ]
+	},
+	"item_14239": {
 		"entries": [ ]
 	},
 	"item_1424": {
 		"entries": [ ]
 	},
+	"item_14240": {
+		"entries": [ ]
+	},
+	"item_14241": {
+		"entries": [ ]
+	},
+	"item_14242": {
+		"entries": [ ]
+	},
+	"item_14243": {
+		"entries": [ ]
+	},
+	"item_14244": {
+		"entries": [ ]
+	},
+	"item_14245": {
+		"entries": [ ]
+	},
+	"item_14246": {
+		"entries": [ ]
+	},
+	"item_14247": {
+		"entries": [ ]
+	},
+	"item_14248": {
+		"entries": [ ]
+	},
+	"item_14249": {
+		"entries": [
+			{
+				"npc": "StaticLootItem",
+				"type": "NpcGift"
+			}
+		]
+	},
 	"item_1425": {
 		"entries": [ ]
 	},
+	"item_14250": {
+		"entries": [
+			{
+				"npc": "NPC_MichaelIrasce",
+				"type": "NpcGift"
+			}
+		]
+	},
 	"item_1426": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_RebeccahTheWhisperer",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_1427": {
 		"entries": [ ]
@@ -12889,6 +13756,10 @@
 	"item_1430": {
 		"entries": [
 			{
+				"npc": "NPC_SvenTheBleeder",
+				"type": "Barter"
+			},
+			{
 				"npc": "NPC_Grasuul",
 				"type": "Barter"
 			}
@@ -12907,7 +13778,12 @@
 		"entries": [ ]
 	},
 	"item_1435": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_SmokeTail",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_1436": {
 		"entries": [
@@ -13130,7 +14006,16 @@
 		"entries": [ ]
 	},
 	"item_1451": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_ChancellorVexford",
+				"type": "NpcGift"
+			},
+			{
+				"questId": 29671,
+				"type": "Quest"
+			}
+		]
 	},
 	"item_1452": {
 		"entries": [ ]
@@ -13144,24 +14029,24 @@
 	"item_1455": {
 		"entries": [
 			{
-				"npc": "NPC_RebeccahTheWhisperer",
-				"type": "NpcGift"
+				"recipeId": 7932,
+				"type": "Recipe"
 			}
 		]
 	},
 	"item_1456": {
 		"entries": [
 			{
-				"npc": "NPC_RebeccahTheWhisperer",
-				"type": "NpcGift"
+				"recipeId": 26024,
+				"type": "Recipe"
 			}
 		]
 	},
 	"item_1457": {
 		"entries": [
 			{
-				"npc": "NPC_RebeccahTheWhisperer",
-				"type": "NpcGift"
+				"itemTypeId": 1416,
+				"type": "Item"
 			}
 		]
 	},
@@ -13184,7 +14069,12 @@
 		"entries": [ ]
 	},
 	"item_1464": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_MeghanOlliver",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_1465": {
 		"entries": [ ]
@@ -13210,7 +14100,15 @@
 	"item_1474": {
 		"entries": [
 			{
+				"npc": "NPC_StevenPoplar",
+				"type": "Barter"
+			},
+			{
 				"questId": 29474,
+				"type": "Quest"
+			},
+			{
+				"questId": 29475,
 				"type": "Quest"
 			}
 		]
@@ -13228,7 +14126,101 @@
 		"entries": [ ]
 	},
 	"item_1479": {
+		"entries": [
+			{
+				"itemTypeId": 1492,
+				"type": "Item"
+			}
+		]
+	},
+	"item_1480": {
 		"entries": [ ]
+	},
+	"item_1481": {
+		"entries": [ ]
+	},
+	"item_1482": {
+		"entries": [
+			{
+				"npc": "NPC_SvenTheBleeder",
+				"type": "Barter"
+			},
+			{
+				"questId": 29693,
+				"type": "Quest"
+			},
+			{
+				"questId": 29791,
+				"type": "Quest"
+			},
+			{
+				"questId": 29792,
+				"type": "Quest"
+			},
+			{
+				"questId": 29793,
+				"type": "Quest"
+			}
+		]
+	},
+	"item_1483": {
+		"entries": [ ]
+	},
+	"item_1484": {
+		"entries": [ ]
+	},
+	"item_1485": {
+		"entries": [ ]
+	},
+	"item_1486": {
+		"entries": [ ]
+	},
+	"item_1487": {
+		"entries": [ ]
+	},
+	"item_1488": {
+		"entries": [ ]
+	},
+	"item_1489": {
+		"entries": [ ]
+	},
+	"item_1490": {
+		"entries": [ ]
+	},
+	"item_1491": {
+		"entries": [ ]
+	},
+	"item_1492": {
+		"entries": [
+			{
+				"itemTypeId": 1479,
+				"type": "Item"
+			},
+			{
+				"npc": "WaterWell",
+				"type": "NpcGift"
+			},
+			{
+				"npc": "WaterWellFillable",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_1493": {
+		"entries": [
+			{
+				"npc": "AnimalPoop",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_1494": {
+		"entries": [
+			{
+				"npc": "AnimalPoop",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_14941": {
 		"entries": [
@@ -13243,6 +14235,54 @@
 			{
 				"npc": "NPC_Riston",
 				"type": "Vendor"
+			}
+		]
+	},
+	"item_1495": {
+		"entries": [
+			{
+				"npc": "AnimalPoop",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_1496": {
+		"entries": [
+			{
+				"npc": "AnimalPoop",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_1497": {
+		"entries": [
+			{
+				"npc": "AnimalPoop",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_1498": {
+		"entries": [
+			{
+				"npc": "AnimalPoop",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_1499": {
+		"entries": [
+			{
+				"npc": "AnimalPoop",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_1500": {
+		"entries": [
+			{
+				"npc": "AnimalPoop",
+				"type": "NpcGift"
 			}
 		]
 	},
@@ -13328,6 +14368,14 @@
 			{
 				"recipeId": 7009,
 				"type": "Recipe"
+			}
+		]
+	},
+	"item_1501": {
+		"entries": [
+			{
+				"npc": "AnimalPoop",
+				"type": "NpcGift"
 			}
 		]
 	},
@@ -13464,6 +14512,9 @@
 			}
 		]
 	},
+	"item_1502": {
+		"entries": [ ]
+	},
 	"item_15020": {
 		"entries": [
 			{
@@ -13555,6 +14606,9 @@
 				"type": "Recipe"
 			}
 		]
+	},
+	"item_1503": {
+		"entries": [ ]
 	},
 	"item_15030": {
 		"entries": [
@@ -13767,6 +14821,18 @@
 			}
 		]
 	},
+	"item_1505": {
+		"entries": [
+			{
+				"npc": "NPC_Urglemarg",
+				"type": "Barter"
+			},
+			{
+				"itemTypeId": 1506,
+				"type": "Item"
+			}
+		]
+	},
 	"item_15050": {
 		"entries": [
 			{
@@ -13964,6 +15030,14 @@
 			}
 		]
 	},
+	"item_1506": {
+		"entries": [
+			{
+				"itemTypeId": 1505,
+				"type": "Item"
+			}
+		]
+	},
 	"item_15060": {
 		"entries": [
 			{
@@ -14004,6 +15078,10 @@
 			},
 			{
 				"npc": "NPC_DurstinTallow",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_Hamilton",
 				"type": "Vendor"
 			}
 		]
@@ -14077,6 +15155,9 @@
 			}
 		]
 	},
+	"item_1507": {
+		"entries": [ ]
+	},
 	"item_15070": {
 		"entries": [
 			{
@@ -14144,6 +15225,14 @@
 				"type": "Quest"
 			},
 			{
+				"questId": 45353,
+				"type": "Quest"
+			},
+			{
+				"questId": 45355,
+				"type": "Quest"
+			},
+			{
 				"npc": "Altar_Druid",
 				"type": "Vendor"
 			}
@@ -14165,6 +15254,14 @@
 			},
 			{
 				"questId": 45020,
+				"type": "Quest"
+			},
+			{
+				"questId": 45358,
+				"type": "Quest"
+			},
+			{
+				"questId": 45359,
 				"type": "Quest"
 			},
 			{
@@ -14590,11 +15687,51 @@
 			}
 		]
 	},
+	"item_15204": {
+		"entries": [
+			{
+				"recipeId": 7207,
+				"type": "Recipe"
+			}
+		]
+	},
 	"item_15211": {
 		"entries": [ ]
 	},
 	"item_15212": {
 		"entries": [ ]
+	},
+	"item_15213": {
+		"entries": [
+			{
+				"npc": "NPC_SvenTheBleeder",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_15214": {
+		"entries": [
+			{
+				"recipeId": 7934,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_15215": {
+		"entries": [
+			{
+				"recipeId": 7935,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_15216": {
+		"entries": [
+			{
+				"recipeId": 7936,
+				"type": "Recipe"
+			}
+		]
 	},
 	"item_15301": {
 		"entries": [
@@ -15273,7 +16410,12 @@
 		"entries": [ ]
 	},
 	"item_15622": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_StevenPoplar",
+				"type": "Barter"
+			}
+		]
 	},
 	"item_15623": {
 		"entries": [ ]
@@ -15438,6 +16580,10 @@
 	"item_15668": {
 		"entries": [
 			{
+				"npc": "NPC_StevenPoplar",
+				"type": "Barter"
+			},
+			{
 				"npc": "NPC_Qatik",
 				"type": "Vendor"
 			}
@@ -15474,7 +16620,12 @@
 		"entries": [ ]
 	},
 	"item_15680": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_StevenPoplar",
+				"type": "Barter"
+			}
+		]
 	},
 	"item_15681": {
 		"entries": [ ]
@@ -15597,6 +16748,10 @@
 	"item_15761": {
 		"entries": [
 			{
+				"npc": "NPC_StevenPoplar",
+				"type": "Barter"
+			},
+			{
 				"recipeId": 7653,
 				"type": "Recipe"
 			},
@@ -15620,6 +16775,10 @@
 	},
 	"item_15763": {
 		"entries": [
+			{
+				"npc": "NPC_StevenPoplar",
+				"type": "Barter"
+			},
 			{
 				"recipeId": 7655,
 				"type": "Recipe"
@@ -15929,6 +17088,14 @@
 		"entries": [
 			{
 				"recipeId": 7832,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_15833": {
+		"entries": [
+			{
+				"recipeId": 7833,
 				"type": "Recipe"
 			}
 		]
@@ -16498,6 +17665,65 @@
 	"item_15950": {
 		"entries": [ ]
 	},
+	"item_15951": {
+		"entries": [ ]
+	},
+	"item_15952": {
+		"entries": [
+			{
+				"recipeId": 7905,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_15953": {
+		"entries": [
+			{
+				"recipeId": 7906,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_15954": {
+		"entries": [
+			{
+				"recipeId": 7907,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_15955": {
+		"entries": [
+			{
+				"recipeId": 7908,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_15956": {
+		"entries": [
+			{
+				"recipeId": 7909,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_15957": {
+		"entries": [
+			{
+				"recipeId": 7910,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_15958": {
+		"entries": [
+			{
+				"npc": "NPC_ChancellorFisher",
+				"type": "NpcGift"
+			}
+		]
+	},
 	"item_15985": {
 		"entries": [
 			{
@@ -16591,6 +17817,10 @@
 	},
 	"item_16025": {
 		"entries": [
+			{
+				"npc": "NPC_ElectraBreakdawn",
+				"type": "NpcGift"
+			},
 			{
 				"recipeId": 26525,
 				"type": "Recipe"
@@ -17423,6 +18653,10 @@
 	"item_17110": {
 		"entries": [
 			{
+				"npc": "NPC_ChristinaFells",
+				"type": "NpcGift"
+			},
+			{
 				"recipeId": 8010,
 				"type": "Recipe"
 			}
@@ -17430,6 +18664,10 @@
 	},
 	"item_17111": {
 		"entries": [
+			{
+				"npc": "NPC_ChristinaFells",
+				"type": "NpcGift"
+			},
 			{
 				"recipeId": 8011,
 				"type": "Recipe"
@@ -17718,6 +18956,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_ChristinaFells",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Norbert",
 				"type": "Vendor"
 			},
@@ -17770,6 +19012,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_ChristinaFells",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Norbert",
 				"type": "Vendor"
 			},
@@ -17818,6 +19064,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_ChristinaFells",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Norbert",
 				"type": "Vendor"
 			},
@@ -17862,6 +19112,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_ChristinaFells",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_TheWombat",
 				"type": "Vendor"
 			}
@@ -17899,6 +19153,10 @@
 			},
 			{
 				"npc": "NPC_Sirine",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_ChristinaFells",
 				"type": "Vendor"
 			},
 			{
@@ -18027,6 +19285,10 @@
 	"item_18023": {
 		"entries": [
 			{
+				"npc": "LegacyItemHelper",
+				"type": "Barter"
+			},
+			{
 				"npc": "NPC_NelsonBallard",
 				"type": "NpcGift"
 			},
@@ -18050,6 +19312,10 @@
 	"item_18026": {
 		"entries": [
 			{
+				"npc": "LegacyItemHelper",
+				"type": "Barter"
+			},
+			{
 				"questId": 18305,
 				"type": "Quest"
 			}
@@ -18060,6 +19326,10 @@
 	},
 	"item_18028": {
 		"entries": [
+			{
+				"npc": "LegacyItemHelper",
+				"type": "Barter"
+			},
 			{
 				"questId": 18305,
 				"type": "Quest"
@@ -18089,7 +19359,12 @@
 		"entries": [ ]
 	},
 	"item_18032": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "LegacyItemHelper",
+				"type": "Barter"
+			}
+		]
 	},
 	"item_18033": {
 		"entries": [
@@ -18145,7 +19420,12 @@
 		"entries": [ ]
 	},
 	"item_18039": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "LegacyItemHelper",
+				"type": "Barter"
+			}
+		]
 	},
 	"item_18040": {
 		"entries": [
@@ -18315,7 +19595,12 @@
 		"entries": [ ]
 	},
 	"item_18055": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_DukeOfFlapbule",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_18056": {
 		"entries": [ ]
@@ -18332,7 +19617,12 @@
 		]
 	},
 	"item_18059": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_SvenTheBleeder",
+				"type": "Barter"
+			}
+		]
 	},
 	"item_18181": {
 		"entries": [
@@ -18436,11 +19726,31 @@
 	"item_18187": {
 		"entries": [
 			{
+				"npc": "NPC_SamVeilmoor",
+				"type": "NpcGift"
+			},
+			{
 				"recipeId": 25213,
 				"type": "Recipe"
 			},
 			{
 				"recipeId": 25214,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_18188": {
+		"entries": [
+			{
+				"recipeId": 957,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_18189": {
+		"entries": [
+			{
+				"recipeId": 958,
 				"type": "Recipe"
 			}
 		]
@@ -18640,6 +19950,10 @@
 	"item_18315": {
 		"entries": [
 			{
+				"npc": "NPC_FarsightFlemmings",
+				"type": "NpcGift"
+			},
+			{
 				"recipeId": 25225,
 				"type": "Recipe"
 			}
@@ -18765,8 +20079,8 @@
 	"item_18358": {
 		"entries": [
 			{
-				"npc": "NPC_RebeccahTheWhisperer",
-				"type": "NpcGift"
+				"recipeId": 25231,
+				"type": "Recipe"
 			}
 		]
 	},
@@ -18803,86 +20117,6 @@
 	"item_18411": {
 		"entries": [ ]
 	},
-	"item_18412": {
-		"entries": [
-			{
-				"recipeId": 6671,
-				"type": "Recipe"
-			}
-		]
-	},
-	"item_18413": {
-		"entries": [
-			{
-				"recipeId": 6672,
-				"type": "Recipe"
-			}
-		]
-	},
-	"item_18414": {
-		"entries": [
-			{
-				"recipeId": 6673,
-				"type": "Recipe"
-			}
-		]
-	},
-	"item_18415": {
-		"entries": [
-			{
-				"recipeId": 6674,
-				"type": "Recipe"
-			}
-		]
-	},
-	"item_18416": {
-		"entries": [
-			{
-				"recipeId": 6675,
-				"type": "Recipe"
-			}
-		]
-	},
-	"item_18417": {
-		"entries": [
-			{
-				"recipeId": 6676,
-				"type": "Recipe"
-			}
-		]
-	},
-	"item_18418": {
-		"entries": [
-			{
-				"recipeId": 6677,
-				"type": "Recipe"
-			}
-		]
-	},
-	"item_18419": {
-		"entries": [
-			{
-				"recipeId": 6678,
-				"type": "Recipe"
-			}
-		]
-	},
-	"item_18420": {
-		"entries": [
-			{
-				"recipeId": 6679,
-				"type": "Recipe"
-			}
-		]
-	},
-	"item_18421": {
-		"entries": [
-			{
-				"recipeId": 6680,
-				"type": "Recipe"
-			}
-		]
-	},
 	"item_18422": {
 		"entries": [
 			{
@@ -18908,6 +20142,86 @@
 	},
 	"item_18428": {
 		"entries": [ ]
+	},
+	"item_18429": {
+		"entries": [
+			{
+				"recipeId": 6671,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_18430": {
+		"entries": [
+			{
+				"recipeId": 6672,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_18431": {
+		"entries": [
+			{
+				"recipeId": 6673,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_18432": {
+		"entries": [
+			{
+				"recipeId": 6674,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_18433": {
+		"entries": [
+			{
+				"recipeId": 6675,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_18434": {
+		"entries": [
+			{
+				"recipeId": 6676,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_18435": {
+		"entries": [
+			{
+				"recipeId": 6677,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_18436": {
+		"entries": [
+			{
+				"recipeId": 6678,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_18437": {
+		"entries": [
+			{
+				"recipeId": 6679,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_18438": {
+		"entries": [
+			{
+				"recipeId": 6680,
+				"type": "Recipe"
+			}
+		]
 	},
 	"item_19001": {
 		"entries": [
@@ -20085,6 +21399,126 @@
 				"type": "NpcGift"
 			}
 		]
+	},
+	"item_19428": {
+		"entries": [ ]
+	},
+	"item_19429": {
+		"entries": [ ]
+	},
+	"item_19430": {
+		"entries": [ ]
+	},
+	"item_19431": {
+		"entries": [ ]
+	},
+	"item_19432": {
+		"entries": [ ]
+	},
+	"item_19433": {
+		"entries": [ ]
+	},
+	"item_19434": {
+		"entries": [ ]
+	},
+	"item_19435": {
+		"entries": [ ]
+	},
+	"item_19436": {
+		"entries": [ ]
+	},
+	"item_19437": {
+		"entries": [ ]
+	},
+	"item_19438": {
+		"entries": [ ]
+	},
+	"item_19439": {
+		"entries": [ ]
+	},
+	"item_19440": {
+		"entries": [ ]
+	},
+	"item_19441": {
+		"entries": [ ]
+	},
+	"item_19442": {
+		"entries": [ ]
+	},
+	"item_19443": {
+		"entries": [ ]
+	},
+	"item_19444": {
+		"entries": [ ]
+	},
+	"item_19445": {
+		"entries": [ ]
+	},
+	"item_19446": {
+		"entries": [ ]
+	},
+	"item_19447": {
+		"entries": [ ]
+	},
+	"item_19448": {
+		"entries": [ ]
+	},
+	"item_19449": {
+		"entries": [ ]
+	},
+	"item_19450": {
+		"entries": [ ]
+	},
+	"item_19451": {
+		"entries": [ ]
+	},
+	"item_19452": {
+		"entries": [ ]
+	},
+	"item_19453": {
+		"entries": [ ]
+	},
+	"item_19454": {
+		"entries": [ ]
+	},
+	"item_19455": {
+		"entries": [ ]
+	},
+	"item_19456": {
+		"entries": [ ]
+	},
+	"item_19457": {
+		"entries": [ ]
+	},
+	"item_19458": {
+		"entries": [ ]
+	},
+	"item_19459": {
+		"entries": [ ]
+	},
+	"item_19460": {
+		"entries": [ ]
+	},
+	"item_19461": {
+		"entries": [ ]
+	},
+	"item_19462": {
+		"entries": [ ]
+	},
+	"item_19463": {
+		"entries": [ ]
+	},
+	"item_19464": {
+		"entries": [ ]
+	},
+	"item_19465": {
+		"entries": [ ]
+	},
+	"item_19466": {
+		"entries": [ ]
+	},
+	"item_19467": {
+		"entries": [ ]
 	},
 	"item_2": {
 		"entries": [
@@ -21755,6 +23189,14 @@
 			}
 		]
 	},
+	"item_20517": {
+		"entries": [
+			{
+				"recipeId": 465,
+				"type": "Recipe"
+			}
+		]
+	},
 	"item_20560": {
 		"entries": [
 			{
@@ -21843,6 +23285,41 @@
 	},
 	"item_21156": {
 		"entries": [ ]
+	},
+	"item_21167": {
+		"entries": [
+			{
+				"npc": "NPC_CynthiaRolfe",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_21168": {
+		"entries": [
+			{
+				"npc": "NPC_CynthiaRolfe",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_21169": {
+		"entries": [ ]
+	},
+	"item_21170": {
+		"entries": [
+			{
+				"npc": "NPC_JurlBlackhammer",
+				"type": "Barter"
+			},
+			{
+				"npc": "NPC_JurlBlackhammer",
+				"type": "NpcGift"
+			},
+			{
+				"questId": 29661,
+				"type": "Quest"
+			}
+		]
 	},
 	"item_21174": {
 		"entries": [ ]
@@ -22269,6 +23746,14 @@
 			{
 				"npc": "PoiBrewingWorkstation",
 				"type": "Barter"
+			}
+		]
+	},
+	"item_21560": {
+		"entries": [
+			{
+				"npc": "NPC_SlimOstren",
+				"type": "NpcGift"
 			}
 		]
 	},
@@ -22730,6 +24215,10 @@
 			{
 				"recipeId": 30102,
 				"type": "Recipe"
+			},
+			{
+				"recipeId": 7933,
+				"type": "Recipe"
 			}
 		]
 	},
@@ -22942,6 +24431,9 @@
 	"item_22015": {
 		"entries": [ ]
 	},
+	"item_22016": {
+		"entries": [ ]
+	},
 	"item_22051": {
 		"entries": [ ]
 	},
@@ -22964,6 +24456,38 @@
 	},
 	"item_22056": {
 		"entries": [ ]
+	},
+	"item_22101": {
+		"entries": [
+			{
+				"recipeId": 6691,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_22102": {
+		"entries": [
+			{
+				"recipeId": 6692,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_22103": {
+		"entries": [
+			{
+				"recipeId": 6693,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_22104": {
+		"entries": [
+			{
+				"recipeId": 6694,
+				"type": "Recipe"
+			}
+		]
 	},
 	"item_22501": {
 		"entries": [
@@ -23068,7 +24592,19 @@
 	"item_22512": {
 		"entries": [
 			{
+				"npc": "NPC_WinstonVeilmoor",
+				"type": "NpcGift"
+			},
+			{
 				"recipeId": 19028,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_22513": {
+		"entries": [
+			{
+				"recipeId": 25534,
 				"type": "Recipe"
 			}
 		]
@@ -23625,6 +25161,9 @@
 	"item_23104": {
 		"entries": [ ]
 	},
+	"item_23105": {
+		"entries": [ ]
+	},
 	"item_23111": {
 		"entries": [ ]
 	},
@@ -23730,6 +25269,22 @@
 	"item_23324": {
 		"entries": [ ]
 	},
+	"item_2401": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2402": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
 	"item_24021": {
 		"entries": [
 			{
@@ -23802,6 +25357,14 @@
 			}
 		]
 	},
+	"item_2403": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
 	"item_24030": {
 		"entries": [
 			{
@@ -23831,6 +25394,62 @@
 			{
 				"recipeId": 24033,
 				"type": "Recipe"
+			}
+		]
+	},
+	"item_2404": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2405": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2406": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2407": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2408": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2409": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2410": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
 			}
 		]
 	},
@@ -23907,6 +25526,14 @@
 			{
 				"recipeId": 24109,
 				"type": "Recipe"
+			}
+		]
+	},
+	"item_2411": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
 			}
 		]
 	},
@@ -23990,6 +25617,14 @@
 			}
 		]
 	},
+	"item_2412": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
 	"item_24120": {
 		"entries": [
 			{
@@ -24070,6 +25705,14 @@
 			}
 		]
 	},
+	"item_2413": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
 	"item_24130": {
 		"entries": [
 			{
@@ -24104,6 +25747,62 @@
 			{
 				"recipeId": 24133,
 				"type": "Recipe"
+			}
+		]
+	},
+	"item_2414": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2415": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2416": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2417": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2418": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2419": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2420": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
 			}
 		]
 	},
@@ -24183,10 +25882,50 @@
 			}
 		]
 	},
+	"item_2421": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
 	"item_24210": {
 		"entries": [
 			{
 				"npc": "LiveNpc_Orran",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2422": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2423": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2424": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2425": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
 				"type": "Barter"
 			}
 		]
@@ -24242,6 +25981,14 @@
 	"item_24258": {
 		"entries": [ ]
 	},
+	"item_2426": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
+			}
+		]
+	},
 	"item_24260": {
 		"entries": [
 			{
@@ -24287,6 +26034,14 @@
 			{
 				"recipeId": 24269,
 				"type": "Recipe"
+			}
+		]
+	},
+	"item_2427": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
 			}
 		]
 	},
@@ -24662,6 +26417,36 @@
 	"item_2568": {
 		"entries": [ ]
 	},
+	"item_2569": {
+		"entries": [ ]
+	},
+	"item_2570": {
+		"entries": [ ]
+	},
+	"item_2571": {
+		"entries": [
+			{
+				"npc": "NPC_SmokeTail",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_2572": {
+		"entries": [
+			{
+				"npc": "NPC_DevilleNeth",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_2573": {
+		"entries": [
+			{
+				"npc": "NPC_GrimJim",
+				"type": "NpcGift"
+			}
+		]
+	},
 	"item_2581": {
 		"entries": [ ]
 	},
@@ -24851,6 +26636,12 @@
 	"item_2694": {
 		"entries": [ ]
 	},
+	"item_2695": {
+		"entries": [ ]
+	},
+	"item_2696": {
+		"entries": [ ]
+	},
 	"item_2701": {
 		"entries": [ ]
 	},
@@ -25014,6 +26805,21 @@
 		"entries": [ ]
 	},
 	"item_2788": {
+		"entries": [ ]
+	},
+	"item_2789": {
+		"entries": [ ]
+	},
+	"item_2790": {
+		"entries": [ ]
+	},
+	"item_2791": {
+		"entries": [ ]
+	},
+	"item_2792": {
+		"entries": [ ]
+	},
+	"item_2793": {
 		"entries": [ ]
 	},
 	"item_2801": {
@@ -25182,6 +26988,10 @@
 			{
 				"npc": "LegacyItemHelper",
 				"type": "Barter"
+			},
+			{
+				"npc": "NPC_Corinth",
+				"type": "NpcGift"
 			}
 		]
 	},
@@ -25218,6 +27028,10 @@
 			{
 				"npc": "LegacyItemHelper",
 				"type": "Barter"
+			},
+			{
+				"npc": "NPC_Corinth",
+				"type": "NpcGift"
 			}
 		]
 	},
@@ -25536,6 +27350,10 @@
 				"type": "NpcGift"
 			},
 			{
+				"npc": "NPC_Sulafa",
+				"type": "NpcGift"
+			},
+			{
 				"questId": 18603,
 				"type": "Quest"
 			},
@@ -25547,6 +27365,10 @@
 	},
 	"item_28154": {
 		"entries": [
+			{
+				"npc": "NPC_Sulafa",
+				"type": "NpcGift"
+			},
 			{
 				"recipeId": 26021,
 				"type": "Recipe"
@@ -25560,6 +27382,12 @@
 		"entries": [ ]
 	},
 	"item_2818": {
+		"entries": [ ]
+	},
+	"item_2819": {
+		"entries": [ ]
+	},
+	"item_2820": {
 		"entries": [ ]
 	},
 	"item_28201": {
@@ -25805,6 +27633,10 @@
 	"item_28205": {
 		"entries": [
 			{
+				"npc": "NPC_Solata",
+				"type": "Barter"
+			},
+			{
 				"recipeId": 28501,
 				"type": "Recipe"
 			},
@@ -25870,10 +27702,97 @@
 			}
 		]
 	},
+	"item_28206": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_28207": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_28208": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_2821": {
+		"entries": [ ]
+	},
+	"item_2822": {
+		"entries": [ ]
+	},
+	"item_2823": {
+		"entries": [ ]
+	},
 	"item_2841": {
 		"entries": [ ]
 	},
 	"item_2842": {
+		"entries": [ ]
+	},
+	"item_2901": {
+		"entries": [ ]
+	},
+	"item_2902": {
+		"entries": [ ]
+	},
+	"item_2903": {
+		"entries": [ ]
+	},
+	"item_2904": {
+		"entries": [ ]
+	},
+	"item_2905": {
+		"entries": [ ]
+	},
+	"item_2906": {
+		"entries": [ ]
+	},
+	"item_2908": {
+		"entries": [ ]
+	},
+	"item_2909": {
+		"entries": [ ]
+	},
+	"item_2910": {
+		"entries": [ ]
+	},
+	"item_2911": {
+		"entries": [ ]
+	},
+	"item_2912": {
+		"entries": [ ]
+	},
+	"item_2913": {
+		"entries": [ ]
+	},
+	"item_2915": {
+		"entries": [ ]
+	},
+	"item_2916": {
+		"entries": [ ]
+	},
+	"item_2917": {
+		"entries": [ ]
+	},
+	"item_2918": {
+		"entries": [ ]
+	},
+	"item_2919": {
+		"entries": [ ]
+	},
+	"item_2920": {
 		"entries": [ ]
 	},
 	"item_3": {
@@ -26091,6 +28010,33 @@
 		"entries": [ ]
 	},
 	"item_3050": {
+		"entries": [ ]
+	},
+	"item_3051": {
+		"entries": [ ]
+	},
+	"item_3052": {
+		"entries": [ ]
+	},
+	"item_3061": {
+		"entries": [ ]
+	},
+	"item_3062": {
+		"entries": [ ]
+	},
+	"item_3085": {
+		"entries": [ ]
+	},
+	"item_3086": {
+		"entries": [ ]
+	},
+	"item_3087": {
+		"entries": [ ]
+	},
+	"item_3088": {
+		"entries": [ ]
+	},
+	"item_3089": {
 		"entries": [ ]
 	},
 	"item_3090": {
@@ -26899,6 +28845,21 @@
 	"item_3133": {
 		"entries": [ ]
 	},
+	"item_31330": {
+		"entries": [ ]
+	},
+	"item_31331": {
+		"entries": [ ]
+	},
+	"item_31332": {
+		"entries": [ ]
+	},
+	"item_31333": {
+		"entries": [ ]
+	},
+	"item_31334": {
+		"entries": [ ]
+	},
 	"item_3134": {
 		"entries": [ ]
 	},
@@ -27295,6 +29256,12 @@
 	"item_31543": {
 		"entries": [ ]
 	},
+	"item_31544": {
+		"entries": [ ]
+	},
+	"item_31545": {
+		"entries": [ ]
+	},
 	"item_3155": {
 		"entries": [ ]
 	},
@@ -27339,6 +29306,9 @@
 				"type": "Vendor"
 			}
 		]
+	},
+	"item_31589": {
+		"entries": [ ]
 	},
 	"item_3159": {
 		"entries": [ ]
@@ -30018,6 +31988,9 @@
 			}
 		]
 	},
+	"item_3229": {
+		"entries": [ ]
+	},
 	"item_32290": {
 		"entries": [
 			{
@@ -30103,6 +32076,9 @@
 				"type": "Vendor"
 			}
 		]
+	},
+	"item_3231": {
+		"entries": [ ]
 	},
 	"item_32310": {
 		"entries": [
@@ -35177,6 +37153,9 @@
 			}
 		]
 	},
+	"item_3347": {
+		"entries": [ ]
+	},
 	"item_33470": {
 		"entries": [
 			{
@@ -35256,6 +37235,9 @@
 				"type": "Vendor"
 			}
 		]
+	},
+	"item_3348": {
+		"entries": [ ]
 	},
 	"item_33480": {
 		"entries": [
@@ -35876,6 +37858,12 @@
 	"item_3356": {
 		"entries": [ ]
 	},
+	"item_3357": {
+		"entries": [ ]
+	},
+	"item_3358": {
+		"entries": [ ]
+	},
 	"item_3361": {
 		"entries": [ ]
 	},
@@ -36046,6 +38034,9 @@
 			}
 		]
 	},
+	"item_3367": {
+		"entries": [ ]
+	},
 	"item_33670": {
 		"entries": [
 			{
@@ -36125,6 +38116,9 @@
 				"type": "Vendor"
 			}
 		]
+	},
+	"item_3368": {
+		"entries": [ ]
 	},
 	"item_33680": {
 		"entries": [
@@ -36318,6 +38312,12 @@
 		"entries": [ ]
 	},
 	"item_3376": {
+		"entries": [ ]
+	},
+	"item_3377": {
+		"entries": [ ]
+	},
+	"item_3378": {
 		"entries": [ ]
 	},
 	"item_33801": {
@@ -38011,6 +40011,9 @@
 	"item_3455": {
 		"entries": [ ]
 	},
+	"item_3456": {
+		"entries": [ ]
+	},
 	"item_3461": {
 		"entries": [
 			{
@@ -38057,6 +40060,14 @@
 	},
 	"item_3469": {
 		"entries": [ ]
+	},
+	"item_3470": {
+		"entries": [
+			{
+				"questId": 29694,
+				"type": "Quest"
+			}
+		]
 	},
 	"item_34701": {
 		"entries": [
@@ -38129,6 +40140,9 @@
 				"type": "Vendor"
 			}
 		]
+	},
+	"item_3471": {
+		"entries": [ ]
 	},
 	"item_34710": {
 		"entries": [
@@ -38210,6 +40224,9 @@
 			}
 		]
 	},
+	"item_3472": {
+		"entries": [ ]
+	},
 	"item_34720": {
 		"entries": [
 			{
@@ -38217,6 +40234,15 @@
 				"type": "Vendor"
 			}
 		]
+	},
+	"item_3473": {
+		"entries": [ ]
+	},
+	"item_3474": {
+		"entries": [ ]
+	},
+	"item_3475": {
+		"entries": [ ]
 	},
 	"item_34801": {
 		"entries": [
@@ -38448,10 +40474,88 @@
 			}
 		]
 	},
+	"item_34829": {
+		"entries": [
+			{
+				"npc": "FaeRealm1WorkOrderSign",
+				"type": "Vendor"
+			}
+		]
+	},
 	"item_3483": {
 		"entries": [ ]
 	},
+	"item_34830": {
+		"entries": [
+			{
+				"npc": "FaeRealm1WorkOrderSign",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_34831": {
+		"entries": [
+			{
+				"npc": "FaeRealm1WorkOrderSign",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_34832": {
+		"entries": [
+			{
+				"npc": "FaeRealm1WorkOrderSign",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_34833": {
+		"entries": [
+			{
+				"npc": "FaeRealm1WorkOrderSign",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_34834": {
+		"entries": [
+			{
+				"npc": "FaeRealm1WorkOrderSign",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_34835": {
+		"entries": [
+			{
+				"npc": "FaeRealm1WorkOrderSign",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_34836": {
+		"entries": [
+			{
+				"npc": "FaeRealm1WorkOrderSign",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_34837": {
+		"entries": [
+			{
+				"npc": "FaeRealm1WorkOrderSign",
+				"type": "Vendor"
+			}
+		]
+	},
 	"item_3484": {
+		"entries": [ ]
+	},
+	"item_3491": {
+		"entries": [ ]
+	},
+	"item_3492": {
 		"entries": [ ]
 	},
 	"item_34921": {
@@ -38581,6 +40685,60 @@
 		"entries": [ ]
 	},
 	"item_34963": {
+		"entries": [ ]
+	},
+	"item_34964": {
+		"entries": [ ]
+	},
+	"item_34965": {
+		"entries": [ ]
+	},
+	"item_34966": {
+		"entries": [ ]
+	},
+	"item_34967": {
+		"entries": [ ]
+	},
+	"item_34968": {
+		"entries": [ ]
+	},
+	"item_34969": {
+		"entries": [ ]
+	},
+	"item_34970": {
+		"entries": [ ]
+	},
+	"item_34971": {
+		"entries": [ ]
+	},
+	"item_34972": {
+		"entries": [ ]
+	},
+	"item_34973": {
+		"entries": [ ]
+	},
+	"item_34974": {
+		"entries": [ ]
+	},
+	"item_34975": {
+		"entries": [ ]
+	},
+	"item_34976": {
+		"entries": [ ]
+	},
+	"item_34977": {
+		"entries": [ ]
+	},
+	"item_34978": {
+		"entries": [ ]
+	},
+	"item_34979": {
+		"entries": [ ]
+	},
+	"item_34980": {
+		"entries": [ ]
+	},
+	"item_34981": {
 		"entries": [ ]
 	},
 	"item_3501": {
@@ -38996,6 +41154,36 @@
 	"item_3583": {
 		"entries": [ ]
 	},
+	"item_3584": {
+		"entries": [ ]
+	},
+	"item_3585": {
+		"entries": [ ]
+	},
+	"item_3586": {
+		"entries": [ ]
+	},
+	"item_3587": {
+		"entries": [ ]
+	},
+	"item_3588": {
+		"entries": [ ]
+	},
+	"item_3589": {
+		"entries": [ ]
+	},
+	"item_3590": {
+		"entries": [ ]
+	},
+	"item_3591": {
+		"entries": [ ]
+	},
+	"item_3592": {
+		"entries": [ ]
+	},
+	"item_3593": {
+		"entries": [ ]
+	},
 	"item_3594": {
 		"entries": [ ]
 	},
@@ -39006,6 +41194,9 @@
 		"entries": [ ]
 	},
 	"item_3597": {
+		"entries": [ ]
+	},
+	"item_3598": {
 		"entries": [ ]
 	},
 	"item_36001": {
@@ -39235,7 +41426,61 @@
 	"item_36219": {
 		"entries": [ ]
 	},
+	"item_36220": {
+		"entries": [ ]
+	},
+	"item_36221": {
+		"entries": [ ]
+	},
+	"item_36222": {
+		"entries": [ ]
+	},
+	"item_36223": {
+		"entries": [ ]
+	},
+	"item_36224": {
+		"entries": [ ]
+	},
+	"item_36225": {
+		"entries": [ ]
+	},
+	"item_36226": {
+		"entries": [ ]
+	},
+	"item_36227": {
+		"entries": [ ]
+	},
+	"item_36228": {
+		"entries": [ ]
+	},
+	"item_36229": {
+		"entries": [ ]
+	},
 	"item_3623": {
+		"entries": [ ]
+	},
+	"item_36230": {
+		"entries": [ ]
+	},
+	"item_36231": {
+		"entries": [ ]
+	},
+	"item_36232": {
+		"entries": [ ]
+	},
+	"item_36233": {
+		"entries": [ ]
+	},
+	"item_36234": {
+		"entries": [ ]
+	},
+	"item_36235": {
+		"entries": [ ]
+	},
+	"item_36236": {
+		"entries": [ ]
+	},
+	"item_36237": {
 		"entries": [ ]
 	},
 	"item_3624": {
@@ -39265,6 +41510,15 @@
 	"item_3647": {
 		"entries": [ ]
 	},
+	"item_3648": {
+		"entries": [ ]
+	},
+	"item_3649": {
+		"entries": [ ]
+	},
+	"item_3650": {
+		"entries": [ ]
+	},
 	"item_3654": {
 		"entries": [
 			{
@@ -39289,6 +41543,39 @@
 		"entries": [ ]
 	},
 	"item_3660": {
+		"entries": [ ]
+	},
+	"item_3661": {
+		"entries": [ ]
+	},
+	"item_3691": {
+		"entries": [ ]
+	},
+	"item_3692": {
+		"entries": [ ]
+	},
+	"item_3693": {
+		"entries": [ ]
+	},
+	"item_3694": {
+		"entries": [ ]
+	},
+	"item_3695": {
+		"entries": [ ]
+	},
+	"item_3696": {
+		"entries": [ ]
+	},
+	"item_3697": {
+		"entries": [ ]
+	},
+	"item_3698": {
+		"entries": [ ]
+	},
+	"item_3699": {
+		"entries": [ ]
+	},
+	"item_3700": {
 		"entries": [ ]
 	},
 	"item_3701": {
@@ -46274,6 +48561,24 @@
 	"item_3853": {
 		"entries": [ ]
 	},
+	"item_3895": {
+		"entries": [ ]
+	},
+	"item_3896": {
+		"entries": [ ]
+	},
+	"item_3897": {
+		"entries": [ ]
+	},
+	"item_3898": {
+		"entries": [ ]
+	},
+	"item_3899": {
+		"entries": [ ]
+	},
+	"item_3900": {
+		"entries": [ ]
+	},
 	"item_3901": {
 		"entries": [
 			{
@@ -47601,6 +49906,12 @@
 			}
 		]
 	},
+	"item_4021": {
+		"entries": [ ]
+	},
+	"item_4022": {
+		"entries": [ ]
+	},
 	"item_40221": {
 		"entries": [
 			{
@@ -47705,6 +50016,9 @@
 			}
 		]
 	},
+	"item_4023": {
+		"entries": [ ]
+	},
 	"item_40230": {
 		"entries": [
 			{
@@ -47740,6 +50054,9 @@
 				"type": "Recipe"
 			}
 		]
+	},
+	"item_4024": {
+		"entries": [ ]
 	},
 	"item_40241": {
 		"entries": [
@@ -47845,6 +50162,9 @@
 			}
 		]
 	},
+	"item_4025": {
+		"entries": [ ]
+	},
 	"item_40250": {
 		"entries": [
 			{
@@ -47880,6 +50200,9 @@
 				"type": "Recipe"
 			}
 		]
+	},
+	"item_4026": {
+		"entries": [ ]
 	},
 	"item_40264": {
 		"entries": [
@@ -47953,6 +50276,9 @@
 			}
 		]
 	},
+	"item_4027": {
+		"entries": [ ]
+	},
 	"item_40270": {
 		"entries": [
 			{
@@ -47988,6 +50314,9 @@
 				"type": "Recipe"
 			}
 		]
+	},
+	"item_4028": {
+		"entries": [ ]
 	},
 	"item_40286": {
 		"entries": [
@@ -48037,6 +50366,9 @@
 			}
 		]
 	},
+	"item_4029": {
+		"entries": [ ]
+	},
 	"item_40290": {
 		"entries": [
 			{
@@ -48073,6 +50405,14 @@
 			}
 		]
 	},
+	"item_4030": {
+		"entries": [
+			{
+				"recipeId": 25711,
+				"type": "Recipe"
+			}
+		]
+	},
 	"item_40301": {
 		"entries": [ ]
 	},
@@ -48103,6 +50443,9 @@
 		"entries": [ ]
 	},
 	"item_40309": {
+		"entries": [ ]
+	},
+	"item_4031": {
 		"entries": [ ]
 	},
 	"item_40310": {
@@ -48141,6 +50484,9 @@
 	"item_40319": {
 		"entries": [ ]
 	},
+	"item_4032": {
+		"entries": [ ]
+	},
 	"item_40320": {
 		"entries": [ ]
 	},
@@ -48174,6 +50520,9 @@
 		"entries": [ ]
 	},
 	"item_40329": {
+		"entries": [ ]
+	},
+	"item_4033": {
 		"entries": [ ]
 	},
 	"item_40330": {
@@ -48218,6 +50567,9 @@
 	"item_40339": {
 		"entries": [ ]
 	},
+	"item_4034": {
+		"entries": [ ]
+	},
 	"item_40340": {
 		"entries": [ ]
 	},
@@ -48253,8 +50605,16 @@
 	"item_40349": {
 		"entries": [ ]
 	},
-	"item_40350": {
+	"item_4035": {
 		"entries": [ ]
+	},
+	"item_40350": {
+		"entries": [
+			{
+				"npc": "NPC_Riston",
+				"type": "Vendor"
+			}
+		]
 	},
 	"item_40351": {
 		"entries": [ ]
@@ -48281,6 +50641,35 @@
 		"entries": [ ]
 	},
 	"item_40359": {
+		"entries": [ ]
+	},
+	"item_4036": {
+		"entries": [ ]
+	},
+	"item_40360": {
+		"entries": [ ]
+	},
+	"item_40361": {
+		"entries": [
+			{
+				"npc": "NPC_Anaberyl",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_40362": {
+		"entries": [ ]
+	},
+	"item_4037": {
+		"entries": [ ]
+	},
+	"item_4038": {
+		"entries": [ ]
+	},
+	"item_4039": {
+		"entries": [ ]
+	},
+	"item_4040": {
 		"entries": [ ]
 	},
 	"item_40404": {
@@ -48355,6 +50744,9 @@
 			}
 		]
 	},
+	"item_4041": {
+		"entries": [ ]
+	},
 	"item_40410": {
 		"entries": [
 			{
@@ -48391,6 +50783,9 @@
 			}
 		]
 	},
+	"item_4042": {
+		"entries": [ ]
+	},
 	"item_40420": {
 		"entries": [
 			{
@@ -48398,6 +50793,20 @@
 				"type": "NpcGift"
 			}
 		]
+	},
+	"item_40421": {
+		"entries": [
+			{
+				"npc": "NPC_Raim",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_4043": {
+		"entries": [ ]
+	},
+	"item_4044": {
+		"entries": [ ]
 	},
 	"item_40441": {
 		"entries": [
@@ -48499,6 +50908,9 @@
 			}
 		]
 	},
+	"item_4045": {
+		"entries": [ ]
+	},
 	"item_40450": {
 		"entries": [
 			{
@@ -48534,6 +50946,9 @@
 				"type": "Recipe"
 			}
 		]
+	},
+	"item_4046": {
+		"entries": [ ]
 	},
 	"item_40466": {
 		"entries": [
@@ -48583,6 +50998,9 @@
 			}
 		]
 	},
+	"item_4047": {
+		"entries": [ ]
+	},
 	"item_40470": {
 		"entries": [
 			{
@@ -48618,6 +51036,9 @@
 				"type": "Recipe"
 			}
 		]
+	},
+	"item_4048": {
+		"entries": [ ]
 	},
 	"item_40486": {
 		"entries": [
@@ -48667,6 +51088,9 @@
 			}
 		]
 	},
+	"item_4049": {
+		"entries": [ ]
+	},
 	"item_40490": {
 		"entries": [
 			{
@@ -48702,6 +51126,15 @@
 				"type": "Recipe"
 			}
 		]
+	},
+	"item_4050": {
+		"entries": [ ]
+	},
+	"item_4051": {
+		"entries": [ ]
+	},
+	"item_4052": {
+		"entries": [ ]
 	},
 	"item_40525": {
 		"entries": [
@@ -48762,6 +51195,9 @@
 				"type": "Recipe"
 			}
 		]
+	},
+	"item_4053": {
+		"entries": [ ]
 	},
 	"item_40530": {
 		"entries": [
@@ -48883,6 +51319,10 @@
 			},
 			{
 				"npc": "NPC_Richter",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_Ashk",
 				"type": "Vendor"
 			},
 			{
@@ -49009,6 +51449,10 @@
 			},
 			{
 				"npc": "NPC_Richter",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_Ashk",
 				"type": "Vendor"
 			},
 			{
@@ -49139,6 +51583,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_Ashk",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Hirochi",
 				"type": "Vendor"
 			},
@@ -49247,6 +51695,10 @@
 			{
 				"npc": "NPC_Preta",
 				"type": "NpcGift"
+			},
+			{
+				"npc": "NPC_Ashk",
+				"type": "Vendor"
 			},
 			{
 				"npc": "NPC_Hirochi",
@@ -49406,6 +51858,10 @@
 			{
 				"npc": "NPC_Spot",
 				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_VendorFox",
+				"type": "Vendor"
 			}
 		]
 	},
@@ -49433,7 +51889,12 @@
 		"entries": [ ]
 	},
 	"item_41053": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_Riston",
+				"type": "Vendor"
+			}
+		]
 	},
 	"item_41054": {
 		"entries": [
@@ -49462,7 +51923,19 @@
 	"item_4106": {
 		"entries": [
 			{
+				"npc": "LegacyItemHelper",
+				"type": "Barter"
+			},
+			{
+				"npc": "NPC_LeonDasterre",
+				"type": "NpcGift"
+			},
+			{
 				"npc": "NPC_MichaelIrasce",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_VendorFox",
 				"type": "Vendor"
 			}
 		]
@@ -49545,6 +52018,14 @@
 	},
 	"item_4107": {
 		"entries": [
+			{
+				"npc": "NPC_LeonDasterre",
+				"type": "NpcGift"
+			},
+			{
+				"npc": "NPC_MichaelIrasce",
+				"type": "NpcGift"
+			},
 			{
 				"npc": "NPC_MichaelIrasce",
 				"type": "Vendor"
@@ -49815,6 +52296,10 @@
 			},
 			{
 				"npc": "AdminTestNpc",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_Ashk",
 				"type": "Vendor"
 			},
 			{
@@ -50226,6 +52711,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_Ashk",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Kohan",
 				"type": "Vendor"
 			},
@@ -50383,6 +52872,10 @@
 			},
 			{
 				"npc": "AdminTestNpc",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_Ashk",
 				"type": "Vendor"
 			},
 			{
@@ -50687,6 +53180,22 @@
 			}
 		]
 	},
+	"item_41286": {
+		"entries": [
+			{
+				"npc": "NPC_RiShinSpirit",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_41287": {
+		"entries": [
+			{
+				"npc": "NPC_RiShinSpirit",
+				"type": "Barter"
+			}
+		]
+	},
 	"item_41301": {
 		"entries": [ ]
 	},
@@ -50869,6 +53378,15 @@
 		"entries": [ ]
 	},
 	"item_41349": {
+		"entries": [ ]
+	},
+	"item_41350": {
+		"entries": [ ]
+	},
+	"item_41351": {
+		"entries": [ ]
+	},
+	"item_41352": {
 		"entries": [ ]
 	},
 	"item_41401": {
@@ -51348,13 +53866,37 @@
 			{
 				"recipeId": 25623,
 				"type": "Recipe"
+			},
+			{
+				"recipeId": 25624,
+				"type": "Recipe"
 			}
 		]
 	},
 	"item_4163": {
 		"entries": [
 			{
+				"npc": "NPC_JustinSmoot",
+				"type": "NpcGift"
+			},
+			{
 				"recipeId": 25623,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 25624,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_4164": {
+		"entries": [
+			{
+				"npc": "NPC_JustinSmoot",
+				"type": "NpcGift"
+			},
+			{
+				"recipeId": 25624,
 				"type": "Recipe"
 			}
 		]
@@ -51481,6 +54023,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_SelfDestruct",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Amutasa",
 				"type": "Vendor"
 			},
@@ -51576,6 +54122,10 @@
 			},
 			{
 				"npc": "NPC_MoxWarcut",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_SelfDestruct",
 				"type": "Vendor"
 			},
 			{
@@ -51685,6 +54235,10 @@
 			},
 			{
 				"npc": "NPC_LauraNeth",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_SelfDestruct",
 				"type": "Vendor"
 			},
 			{
@@ -51802,6 +54356,10 @@
 			},
 			{
 				"npc": "NPC_JaceSoral",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_SelfDestruct",
 				"type": "Vendor"
 			},
 			{
@@ -52171,7 +54729,12 @@
 		]
 	},
 	"item_42099": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_Riston",
+				"type": "Vendor"
+			}
+		]
 	},
 	"item_4210": {
 		"entries": [
@@ -53768,6 +56331,22 @@
 			}
 		]
 	},
+	"item_42406": {
+		"entries": [
+			{
+				"npc": "NPC_RiShinSpirit",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_42407": {
+		"entries": [
+			{
+				"npc": "NPC_RiShinSpirit",
+				"type": "Barter"
+			}
+		]
+	},
 	"item_42421": {
 		"entries": [
 			{
@@ -54253,6 +56832,20 @@
 	"item_42703": {
 		"entries": [ ]
 	},
+	"item_42705": {
+		"entries": [ ]
+	},
+	"item_42706": {
+		"entries": [
+			{
+				"npc": "NPC_Skitters",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_42707": {
+		"entries": [ ]
+	},
 	"item_43001": {
 		"entries": [ ]
 	},
@@ -54349,6 +56942,10 @@
 			},
 			{
 				"npc": "NPC_MoxWarcut",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_SelfDestruct",
 				"type": "Vendor"
 			},
 			{
@@ -54478,6 +57075,10 @@
 			},
 			{
 				"npc": "NPC_MoxWarcut",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_SelfDestruct",
 				"type": "Vendor"
 			},
 			{
@@ -54658,6 +57259,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_SelfDestruct",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Amutasa",
 				"type": "Vendor"
 			},
@@ -54786,6 +57391,10 @@
 			},
 			{
 				"npc": "NPC_JaceSoral",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_SelfDestruct",
 				"type": "Vendor"
 			},
 			{
@@ -55040,7 +57649,12 @@
 		"entries": [ ]
 	},
 	"item_43091": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_Riston",
+				"type": "Vendor"
+			}
+		]
 	},
 	"item_43092": {
 		"entries": [
@@ -56401,6 +59015,20 @@
 	"item_43414": {
 		"entries": [ ]
 	},
+	"item_43415": {
+		"entries": [ ]
+	},
+	"item_43416": {
+		"entries": [
+			{
+				"npc": "NPC_Fuzzlebun",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_43417": {
+		"entries": [ ]
+	},
 	"item_4342": {
 		"entries": [
 			{
@@ -56480,6 +59108,21 @@
 				"type": "Recipe"
 			}
 		]
+	},
+	"item_4361": {
+		"entries": [ ]
+	},
+	"item_4363": {
+		"entries": [ ]
+	},
+	"item_4365": {
+		"entries": [ ]
+	},
+	"item_4367": {
+		"entries": [ ]
+	},
+	"item_4369": {
+		"entries": [ ]
 	},
 	"item_44001": {
 		"entries": [ ]
@@ -56600,6 +59243,10 @@
 			},
 			{
 				"npc": "NPC_SammieGrimspine",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_ChristinaFells",
 				"type": "Vendor"
 			}
 		]
@@ -57834,6 +60481,20 @@
 			}
 		]
 	},
+	"item_44351": {
+		"entries": [ ]
+	},
+	"item_44352": {
+		"entries": [
+			{
+				"npc": "NPC_JennyFoster",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_44353": {
+		"entries": [ ]
+	},
 	"item_44406": {
 		"entries": [
 			{
@@ -58232,9 +60893,6 @@
 	"item_44490": {
 		"entries": [ ]
 	},
-	"item_44491": {
-		"entries": [ ]
-	},
 	"item_44501": {
 		"entries": [ ]
 	},
@@ -58357,6 +61015,9 @@
 	"item_44520": {
 		"entries": [ ]
 	},
+	"item_44521": {
+		"entries": [ ]
+	},
 	"item_44522": {
 		"entries": [ ]
 	},
@@ -58373,6 +61034,9 @@
 		"entries": [ ]
 	},
 	"item_44527": {
+		"entries": [ ]
+	},
+	"item_44528": {
 		"entries": [ ]
 	},
 	"item_4453": {
@@ -58495,11 +61159,30 @@
 			}
 		]
 	},
+	"item_44558": {
+		"entries": [ ]
+	},
+	"item_44559": {
+		"entries": [
+			{
+				"npc": "NPC_CynthiaRolfe",
+				"type": "NpcGift"
+			}
+		]
+	},
 	"item_4456": {
 		"entries": [
 			{
 				"recipeId": 21524,
 				"type": "Recipe"
+			}
+		]
+	},
+	"item_4457": {
+		"entries": [
+			{
+				"npc": "NPC_FarsightFlemmings",
+				"type": "NpcGift"
 			}
 		]
 	},
@@ -58638,6 +61321,12 @@
 	"item_44629": {
 		"entries": [ ]
 	},
+	"item_44630": {
+		"entries": [ ]
+	},
+	"item_44631": {
+		"entries": [ ]
+	},
 	"item_44644": {
 		"entries": [
 			{
@@ -58706,6 +61395,30 @@
 			},
 			{
 				"recipeId": 16589,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_44650": {
+		"entries": [
+			{
+				"recipeId": 16580,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 16590,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_44651": {
+		"entries": [
+			{
+				"recipeId": 16581,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 16591,
 				"type": "Recipe"
 			}
 		]
@@ -58782,6 +61495,30 @@
 			}
 		]
 	},
+	"item_44670": {
+		"entries": [
+			{
+				"recipeId": 16600,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 16610,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_44671": {
+		"entries": [
+			{
+				"recipeId": 16601,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 16611,
+				"type": "Recipe"
+			}
+		]
+	},
 	"item_44684": {
 		"entries": [
 			{
@@ -58850,6 +61587,30 @@
 			},
 			{
 				"recipeId": 16629,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_44690": {
+		"entries": [
+			{
+				"recipeId": 16620,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 16630,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_44691": {
+		"entries": [
+			{
+				"recipeId": 16621,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 16631,
 				"type": "Recipe"
 			}
 		]
@@ -58939,6 +61700,30 @@
 			{
 				"npc": "NPC_Amutasa",
 				"type": "Vendor"
+			}
+		]
+	},
+	"item_44710": {
+		"entries": [
+			{
+				"recipeId": 16640,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 16650,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_44711": {
+		"entries": [
+			{
+				"recipeId": 16641,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 16651,
+				"type": "Recipe"
 			}
 		]
 	},
@@ -59046,6 +61831,30 @@
 			}
 		]
 	},
+	"item_44730": {
+		"entries": [
+			{
+				"recipeId": 16660,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 16670,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_44731": {
+		"entries": [
+			{
+				"recipeId": 16661,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 16671,
+				"type": "Recipe"
+			}
+		]
+	},
 	"item_4474": {
 		"entries": [
 			{
@@ -59091,6 +61900,22 @@
 		]
 	},
 	"item_44745": {
+		"entries": [
+			{
+				"npc": "NPC_RiShinSpirit",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_44746": {
+		"entries": [
+			{
+				"npc": "NPC_RiShinSpirit",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_44747": {
 		"entries": [
 			{
 				"npc": "NPC_RiShinSpirit",
@@ -59506,6 +62331,124 @@
 			}
 		]
 	},
+	"item_44871": {
+		"entries": [ ]
+	},
+	"item_44872": {
+		"entries": [
+			{
+				"npc": "NPC_Arnold",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_44873": {
+		"entries": [
+			{
+				"npc": "NPC_VendorFox",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_44874": {
+		"entries": [
+			{
+				"npc": "NPC_VendorFox",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_44875": {
+		"entries": [
+			{
+				"npc": "NPC_VendorFox",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_44878": {
+		"entries": [
+			{
+				"npc": "NPC_Arnold",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_44879": {
+		"entries": [
+			{
+				"npc": "NPC_Arnold",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_44880": {
+		"entries": [
+			{
+				"npc": "NPC_Arnold",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_44881": {
+		"entries": [
+			{
+				"npc": "NPC_Arnold",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_44882": {
+		"entries": [
+			{
+				"npc": "NPC_Arnold",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_44883": {
+		"entries": [
+			{
+				"recipeId": 9951,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_44884": {
+		"entries": [
+			{
+				"npc": "NPC_Arnold",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_44885": {
+		"entries": [ ]
+	},
+	"item_44886": {
+		"entries": [
+			{
+				"npc": "NPC_Arnold",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_44887": {
+		"entries": [
+			{
+				"recipeId": 7701,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_44888": {
+		"entries": [
+			{
+				"npc": "NPC_Arnold",
+				"type": "Vendor"
+			}
+		]
+	},
 	"item_44891": {
 		"entries": [
 			{
@@ -59590,6 +62533,9 @@
 			}
 		]
 	},
+	"item_44901": {
+		"entries": [ ]
+	},
 	"item_45001": {
 		"entries": [ ]
 	},
@@ -59638,6 +62584,9 @@
 	"item_45007": {
 		"entries": [ ]
 	},
+	"item_45008": {
+		"entries": [ ]
+	},
 	"item_4501": {
 		"entries": [
 			{
@@ -59650,6 +62599,10 @@
 			},
 			{
 				"npc": "NPC_Jesina",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_Ashk",
 				"type": "Vendor"
 			},
 			{
@@ -59772,6 +62725,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_Ashk",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Hirochi",
 				"type": "Vendor"
 			},
@@ -59874,6 +62831,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_Ashk",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Hirochi",
 				"type": "Vendor"
 			},
@@ -59959,6 +62920,10 @@
 			},
 			{
 				"npc": "NPC_LauraNeth",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_Ashk",
 				"type": "Vendor"
 			},
 			{
@@ -60079,6 +63044,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_Ashk",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Hirochi",
 				"type": "Vendor"
 			},
@@ -60147,11 +63116,18 @@
 	"item_45058": {
 		"entries": [ ]
 	},
+	"item_45059": {
+		"entries": [ ]
+	},
 	"item_4506": {
 		"entries": [
 			{
 				"npc": "NPC_JaimeFatholm",
 				"type": "NpcGift"
+			},
+			{
+				"npc": "NPC_Ashk",
+				"type": "Vendor"
 			},
 			{
 				"npc": "NPC_Hirochi",
@@ -60183,8 +63159,20 @@
 			}
 		]
 	},
+	"item_45060": {
+		"entries": [
+			{
+				"npc": "NPC_SirBrooker",
+				"type": "NpcGift"
+			}
+		]
+	},
 	"item_4507": {
 		"entries": [
+			{
+				"npc": "NPC_Ashk",
+				"type": "Vendor"
+			},
 			{
 				"npc": "NPC_Hirochi",
 				"type": "Vendor"
@@ -60218,6 +63206,10 @@
 				"type": "Item"
 			},
 			{
+				"npc": "NPC_Ashk",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Hirochi",
 				"type": "Vendor"
 			},
@@ -60240,6 +63232,510 @@
 			{
 				"npc": "NPC_VendorFox",
 				"type": "Vendor"
+			}
+		]
+	},
+	"item_45101": {
+		"entries": [
+			{
+				"recipeId": 20101,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20111,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45102": {
+		"entries": [
+			{
+				"recipeId": 20102,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20112,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45103": {
+		"entries": [
+			{
+				"recipeId": 20103,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20113,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45104": {
+		"entries": [
+			{
+				"recipeId": 20104,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20114,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45105": {
+		"entries": [
+			{
+				"recipeId": 20105,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20115,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45106": {
+		"entries": [
+			{
+				"recipeId": 20106,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20116,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45107": {
+		"entries": [
+			{
+				"recipeId": 20107,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20117,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45111": {
+		"entries": [
+			{
+				"recipeId": 20121,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20131,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45112": {
+		"entries": [
+			{
+				"recipeId": 20122,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20132,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45113": {
+		"entries": [
+			{
+				"recipeId": 20123,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20133,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45114": {
+		"entries": [
+			{
+				"recipeId": 20124,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20134,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45115": {
+		"entries": [
+			{
+				"recipeId": 20125,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20135,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45116": {
+		"entries": [
+			{
+				"recipeId": 20126,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20136,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45117": {
+		"entries": [
+			{
+				"recipeId": 20127,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20137,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45121": {
+		"entries": [
+			{
+				"recipeId": 20141,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20151,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45122": {
+		"entries": [
+			{
+				"recipeId": 20142,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20152,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45123": {
+		"entries": [
+			{
+				"recipeId": 20143,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20153,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45124": {
+		"entries": [
+			{
+				"recipeId": 20144,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20154,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45125": {
+		"entries": [
+			{
+				"recipeId": 20145,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20155,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45126": {
+		"entries": [
+			{
+				"recipeId": 20146,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20156,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45127": {
+		"entries": [
+			{
+				"recipeId": 20147,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20157,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45131": {
+		"entries": [
+			{
+				"recipeId": 20161,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20171,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45132": {
+		"entries": [
+			{
+				"recipeId": 20162,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20172,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45133": {
+		"entries": [
+			{
+				"recipeId": 20163,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20173,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45134": {
+		"entries": [
+			{
+				"recipeId": 20164,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20174,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45135": {
+		"entries": [
+			{
+				"recipeId": 20165,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20175,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45136": {
+		"entries": [
+			{
+				"recipeId": 20166,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20176,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45137": {
+		"entries": [
+			{
+				"recipeId": 20167,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20177,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45141": {
+		"entries": [
+			{
+				"recipeId": 20181,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20191,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45142": {
+		"entries": [
+			{
+				"recipeId": 20182,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20192,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45143": {
+		"entries": [
+			{
+				"recipeId": 20183,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20193,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45144": {
+		"entries": [
+			{
+				"recipeId": 20184,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20194,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45145": {
+		"entries": [
+			{
+				"recipeId": 20185,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20195,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45146": {
+		"entries": [
+			{
+				"recipeId": 20186,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20196,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45147": {
+		"entries": [
+			{
+				"recipeId": 20187,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20197,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45151": {
+		"entries": [
+			{
+				"recipeId": 20201,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20211,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45152": {
+		"entries": [
+			{
+				"recipeId": 20202,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20212,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45153": {
+		"entries": [
+			{
+				"recipeId": 20203,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20213,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45154": {
+		"entries": [
+			{
+				"recipeId": 20204,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20214,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45155": {
+		"entries": [
+			{
+				"recipeId": 20205,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20215,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45156": {
+		"entries": [
+			{
+				"recipeId": 20206,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20216,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_45157": {
+		"entries": [
+			{
+				"recipeId": 20207,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 20217,
+				"type": "Recipe"
 			}
 		]
 	},
@@ -60570,6 +64066,14 @@
 	},
 	"item_45643": {
 		"entries": [ ]
+	},
+	"item_45644": {
+		"entries": [
+			{
+				"npc": "NPC_Tessa",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_45671": {
 		"entries": [
@@ -61001,6 +64505,10 @@
 				"type": "HangOut"
 			},
 			{
+				"npc": "AdminTestNpc",
+				"type": "NpcGift"
+			},
+			{
 				"questId": 13301,
 				"type": "Quest"
 			},
@@ -61239,6 +64747,9 @@
 			}
 		]
 	},
+	"item_46061": {
+		"entries": [ ]
+	},
 	"item_46101": {
 		"entries": [
 			{
@@ -61375,6 +64886,66 @@
 			}
 		]
 	},
+	"item_4615": {
+		"entries": [
+			{
+				"recipeId": 25681,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 25682,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_4616": {
+		"entries": [
+			{
+				"recipeId": 25683,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 25684,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_4617": {
+		"entries": [
+			{
+				"recipeId": 25685,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 25686,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_4618": {
+		"entries": [
+			{
+				"recipeId": 25687,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 25688,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_4619": {
+		"entries": [
+			{
+				"recipeId": 25689,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 25690,
+				"type": "Recipe"
+			}
+		]
+	},
 	"item_46501": {
 		"entries": [
 			{
@@ -61494,6 +65065,10 @@
 	},
 	"item_4653": {
 		"entries": [
+			{
+				"npc": "NPC_WinstonVeilmoor",
+				"type": "NpcGift"
+			},
 			{
 				"recipeId": 25303,
 				"type": "Recipe"
@@ -61635,6 +65210,10 @@
 			{
 				"npc": "NPC_Elahil",
 				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_Hamilton",
+				"type": "Vendor"
 			}
 		]
 	},
@@ -61698,6 +65277,10 @@
 			{
 				"npc": "NPC_Elahil",
 				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_Hamilton",
+				"type": "Vendor"
 			}
 		]
 	},
@@ -61708,6 +65291,17 @@
 		"entries": [ ]
 	},
 	"item_46723": {
+		"entries": [ ]
+	},
+	"item_46724": {
+		"entries": [
+			{
+				"npc": "NPC_OrmondNeth",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_46725": {
 		"entries": [ ]
 	},
 	"item_4673": {
@@ -61730,6 +65324,10 @@
 			},
 			{
 				"npc": "NPC_Ufkar",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_Hamilton",
 				"type": "Vendor"
 			}
 		]
@@ -61822,6 +65420,10 @@
 			},
 			{
 				"npc": "NPC_Ufkar",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_Hamilton",
 				"type": "Vendor"
 			}
 		]
@@ -62315,6 +65917,34 @@
 		"entries": [ ]
 	},
 	"item_47071": {
+		"entries": [ ]
+	},
+	"item_47072": {
+		"entries": [ ]
+	},
+	"item_47073": {
+		"entries": [ ]
+	},
+	"item_47074": {
+		"entries": [ ]
+	},
+	"item_47075": {
+		"entries": [
+			{
+				"npc": "NPC_Sourgum",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_47076": {
+		"entries": [
+			{
+				"npc": "NPC_Parella",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_47077": {
 		"entries": [ ]
 	},
 	"item_47101": {
@@ -63305,6 +66935,9 @@
 	"item_48081": {
 		"entries": [ ]
 	},
+	"item_48082": {
+		"entries": [ ]
+	},
 	"item_48083": {
 		"entries": [ ]
 	},
@@ -63330,6 +66963,9 @@
 		"entries": [ ]
 	},
 	"item_48091": {
+		"entries": [ ]
+	},
+	"item_48092": {
 		"entries": [ ]
 	},
 	"item_48093": {
@@ -63570,6 +67206,9 @@
 			}
 		]
 	},
+	"item_48144": {
+		"entries": [ ]
+	},
 	"item_48145": {
 		"entries": [
 			{
@@ -63626,6 +67265,18 @@
 			},
 			{
 				"recipeId": 19519,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_48150": {
+		"entries": [
+			{
+				"recipeId": 19510,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 19520,
 				"type": "Recipe"
 			}
 		]
@@ -63690,6 +67341,18 @@
 			}
 		]
 	},
+	"item_48160": {
+		"entries": [
+			{
+				"recipeId": 19530,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 19540,
+				"type": "Recipe"
+			}
+		]
+	},
 	"item_48165": {
 		"entries": [
 			{
@@ -63750,6 +67413,18 @@
 			}
 		]
 	},
+	"item_48170": {
+		"entries": [
+			{
+				"recipeId": 16980,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 19570,
+				"type": "Recipe"
+			}
+		]
+	},
 	"item_48180": {
 		"entries": [
 			{
@@ -63776,6 +67451,22 @@
 	},
 	"item_48183": {
 		"entries": [ ]
+	},
+	"item_48184": {
+		"entries": [
+			{
+				"npc": "NPC_Moxie",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_48185": {
+		"entries": [
+			{
+				"npc": "NPC_FransescaMuradrake",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_48201": {
 		"entries": [ ]
@@ -63820,8 +67511,72 @@
 	"item_48212": {
 		"entries": [
 			{
+				"npc": "NPC_Elune",
+				"type": "NpcGift"
+			},
+			{
 				"questId": 29279,
 				"type": "Quest"
+			}
+		]
+	},
+	"item_48213": {
+		"entries": [ ]
+	},
+	"item_48214": {
+		"entries": [ ]
+	},
+	"item_48215": {
+		"entries": [ ]
+	},
+	"item_48216": {
+		"entries": [ ]
+	},
+	"item_48217": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_48218": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_48219": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_48220": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_48221": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Barter"
+			}
+		]
+	},
+	"item_48231": {
+		"entries": [
+			{
+				"npc": "NPC_SvenTheBleeder",
+				"type": "NpcGift"
 			}
 		]
 	},
@@ -64250,6 +68005,9 @@
 	"item_49070": {
 		"entries": [ ]
 	},
+	"item_49071": {
+		"entries": [ ]
+	},
 	"item_49080": {
 		"entries": [
 			{
@@ -64262,6 +68020,22 @@
 		"entries": [
 			{
 				"npc": "NPC_Tryaka",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_49082": {
+		"entries": [
+			{
+				"npc": "NPC_Tryaka",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_49083": {
+		"entries": [
+			{
+				"npc": "NPC_Riston",
 				"type": "NpcGift"
 			}
 		]
@@ -64397,6 +68171,18 @@
 			}
 		]
 	},
+	"item_49120": {
+		"entries": [
+			{
+				"recipeId": 19550,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 19560,
+				"type": "Recipe"
+			}
+		]
+	},
 	"item_49125": {
 		"entries": [
 			{
@@ -64457,6 +68243,18 @@
 			}
 		]
 	},
+	"item_49130": {
+		"entries": [
+			{
+				"recipeId": 19590,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 19600,
+				"type": "Recipe"
+			}
+		]
+	},
 	"item_49145": {
 		"entries": [
 			{
@@ -64513,6 +68311,18 @@
 			},
 			{
 				"recipeId": 19629,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_49150": {
+		"entries": [
+			{
+				"recipeId": 19620,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 19630,
 				"type": "Recipe"
 			}
 		]
@@ -64663,6 +68473,32 @@
 			}
 		]
 	},
+	"item_49229": {
+		"entries": [ ]
+	},
+	"item_49230": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Barter"
+			},
+			{
+				"npc": "NPC_Solata",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_49231": {
+		"entries": [ ]
+	},
+	"item_49232": {
+		"entries": [
+			{
+				"npc": "NPC_SirAbbley",
+				"type": "NpcGift"
+			}
+		]
+	},
 	"item_4931": {
 		"entries": [
 			{
@@ -64683,6 +68519,22 @@
 		"entries": [
 			{
 				"recipeId": 25663,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_4941": {
+		"entries": [
+			{
+				"recipeId": 25671,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_4942": {
+		"entries": [
+			{
+				"recipeId": 22651,
 				"type": "Recipe"
 			}
 		]
@@ -64840,6 +68692,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_DevilleNeth",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Hiral",
 				"type": "Vendor"
 			},
@@ -64946,6 +68802,10 @@
 			},
 			{
 				"npc": "NPC_DurstinTallow",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_DevilleNeth",
 				"type": "Vendor"
 			},
 			{
@@ -65078,6 +68938,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_DevilleNeth",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_Hiral",
 				"type": "Vendor"
 			},
@@ -65092,9 +68956,46 @@
 			{
 				"npc": "NPC_JennyFoster",
 				"type": "Barter"
-			},
+			}
+		]
+	},
+	"item_50031": {
+		"entries": [
 			{
-				"npc": "NPC_Jarmanger",
+				"recipeId": 19636,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_50032": {
+		"entries": [
+			{
+				"recipeId": 19637,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_50033": {
+		"entries": [
+			{
+				"recipeId": 19638,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_50034": {
+		"entries": [ ]
+	},
+	"item_50035": {
+		"entries": [ ]
+	},
+	"item_50036": {
+		"entries": [ ]
+	},
+	"item_50037": {
+		"entries": [
+			{
+				"npc": "NPC_Hamilton",
 				"type": "NpcGift"
 			}
 		]
@@ -65233,6 +69134,14 @@
 			{
 				"npc": "NPC_Aven",
 				"type": "Vendor"
+			}
+		]
+	},
+	"item_50107": {
+		"entries": [
+			{
+				"npc": "NPC_DukeOfFlapbule",
+				"type": "NpcGift"
 			}
 		]
 	},
@@ -65463,6 +69372,10 @@
 			},
 			{
 				"recipeId": 462,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 466,
 				"type": "Recipe"
 			}
 		]
@@ -65726,6 +69639,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_DevilleNeth",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_PitreFerrence",
 				"type": "Vendor"
 			}
@@ -65766,6 +69683,10 @@
 				"type": "Vendor"
 			},
 			{
+				"npc": "NPC_DevilleNeth",
+				"type": "Vendor"
+			},
+			{
 				"npc": "NPC_PitreFerrence",
 				"type": "Vendor"
 			}
@@ -65803,6 +69724,10 @@
 			},
 			{
 				"npc": "NPC_DurstinTallow",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_DevilleNeth",
 				"type": "Vendor"
 			},
 			{
@@ -65914,6 +69839,10 @@
 			{
 				"npc": "NPC_DurstinTallow",
 				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_DevilleNeth",
+				"type": "Vendor"
 			}
 		]
 	},
@@ -65945,6 +69874,10 @@
 			},
 			{
 				"npc": "NPC_DurstinTallow",
+				"type": "Vendor"
+			},
+			{
+				"npc": "NPC_DevilleNeth",
 				"type": "Vendor"
 			}
 		]
@@ -66059,6 +69992,10 @@
 	"item_5093": {
 		"entries": [
 			{
+				"npc": "NPC_Paullus",
+				"type": "NpcGift"
+			},
+			{
 				"npc": "SummonedSoybeanPlant",
 				"type": "NpcGift"
 			}
@@ -66090,6 +70027,14 @@
 			{
 				"recipeId": 1282,
 				"type": "Recipe"
+			}
+		]
+	},
+	"item_5099": {
+		"entries": [
+			{
+				"npc": "NPC_Moku",
+				"type": "Barter"
 			}
 		]
 	},
@@ -66266,6 +70211,14 @@
 			}
 		]
 	},
+	"item_51030": {
+		"entries": [
+			{
+				"npc": "NPC_StromFarblood",
+				"type": "NpcGift"
+			}
+		]
+	},
 	"item_5104": {
 		"entries": [ ]
 	},
@@ -66344,6 +70297,14 @@
 	},
 	"item_51072": {
 		"entries": [ ]
+	},
+	"item_51073": {
+		"entries": [
+			{
+				"npc": "NPC_Alzaneth",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_5108": {
 		"entries": [ ]
@@ -66605,6 +70566,18 @@
 	"item_5164": {
 		"entries": [ ]
 	},
+	"item_5165": {
+		"entries": [ ]
+	},
+	"item_5166": {
+		"entries": [ ]
+	},
+	"item_5167": {
+		"entries": [ ]
+	},
+	"item_5168": {
+		"entries": [ ]
+	},
 	"item_52": {
 		"entries": [ ]
 	},
@@ -66831,6 +70804,14 @@
 			{
 				"recipeId": 14,
 				"type": "Recipe"
+			}
+		]
+	},
+	"item_52040": {
+		"entries": [
+			{
+				"npc": "NPC_CaptainGregory",
+				"type": "NpcGift"
 			}
 		]
 	},
@@ -67417,6 +71398,14 @@
 	"item_52614": {
 		"entries": [ ]
 	},
+	"item_52615": {
+		"entries": [
+			{
+				"npc": "NPC_SirFisk",
+				"type": "NpcGift"
+			}
+		]
+	},
 	"item_5262": {
 		"entries": [
 			{
@@ -67692,6 +71681,10 @@
 	"item_5303": {
 		"entries": [
 			{
+				"npc": "NPC_Hamilton",
+				"type": "NpcGift"
+			},
+			{
 				"npc": "NPC_Ivyn",
 				"type": "NpcGift"
 			},
@@ -67702,6 +71695,25 @@
 		]
 	},
 	"item_53030": {
+		"entries": [ ]
+	},
+	"item_53031": {
+		"entries": [
+			{
+				"npc": "NPC_SerHackley",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_53032": {
+		"entries": [
+			{
+				"npc": "NPC_SageFestoon",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_53033": {
 		"entries": [ ]
 	},
 	"item_5304": {
@@ -68085,7 +72097,12 @@
 		]
 	},
 	"item_5344": {
-		"entries": [ ]
+		"entries": [
+			{
+				"npc": "NPC_Paullus",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_5345": {
 		"entries": [
@@ -68214,6 +72231,9 @@
 			}
 		]
 	},
+	"item_53511": {
+		"entries": [ ]
+	},
 	"item_53512": {
 		"entries": [ ]
 	},
@@ -68273,7 +72293,32 @@
 	"item_53523": {
 		"entries": [ ]
 	},
+	"item_53524": {
+		"entries": [
+			{
+				"npc": "NPC_SirHughes",
+				"type": "NpcGift"
+			}
+		]
+	},
 	"item_5353": {
+		"entries": [ ]
+	},
+	"item_5354": {
+		"entries": [ ]
+	},
+	"item_5355": {
+		"entries": [ ]
+	},
+	"item_5356": {
+		"entries": [
+			{
+				"npc": "SummonedCucumber",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_5357": {
 		"entries": [ ]
 	},
 	"item_53606": {
@@ -69927,6 +73972,14 @@
 	"item_55011": {
 		"entries": [ ]
 	},
+	"item_55012": {
+		"entries": [
+			{
+				"npc": "NPC_GuzorHarrison",
+				"type": "NpcGift"
+			}
+		]
+	},
 	"item_5502": {
 		"entries": [
 			{
@@ -70050,6 +74103,14 @@
 	},
 	"item_55113": {
 		"entries": [ ]
+	},
+	"item_55114": {
+		"entries": [
+			{
+				"npc": "NPC_UnoraVeilmoor",
+				"type": "NpcGift"
+			}
+		]
 	},
 	"item_5512": {
 		"entries": [
@@ -70616,6 +74677,10 @@
 			{
 				"npc": "NPC_Otis",
 				"type": "NpcGift"
+			},
+			{
+				"npc": "NPC_SelfDestruct",
+				"type": "NpcGift"
 			}
 		]
 	},
@@ -70649,8 +74714,30 @@
 	"item_55524": {
 		"entries": [ ]
 	},
+	"item_55525": {
+		"entries": [
+			{
+				"npc": "NPC_Burl",
+				"type": "NpcGift"
+			}
+		]
+	},
+	"item_55526": {
+		"entries": [ ]
+	},
 	"item_5553": {
 		"entries": [ ]
+	},
+	"item_5554": {
+		"entries": [ ]
+	},
+	"item_5556": {
+		"entries": [
+			{
+				"recipeId": 466,
+				"type": "Recipe"
+			}
+		]
 	},
 	"item_55561": {
 		"entries": [
@@ -70939,6 +75026,18 @@
 			}
 		]
 	},
+	"item_55626": {
+		"entries": [
+			{
+				"recipeId": 19946,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 19956,
+				"type": "Recipe"
+			}
+		]
+	},
 	"item_55631": {
 		"entries": [
 			{
@@ -70995,6 +75094,18 @@
 			},
 			{
 				"recipeId": 19975,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_55636": {
+		"entries": [
+			{
+				"recipeId": 19966,
+				"type": "Recipe"
+			},
+			{
+				"recipeId": 19976,
 				"type": "Recipe"
 			}
 		]
@@ -71098,6 +75209,17 @@
 			}
 		]
 	},
+	"item_56011": {
+		"entries": [
+			{
+				"recipeId": 11411,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_5602": {
+		"entries": [ ]
+	},
 	"item_56041": {
 		"entries": [
 			{
@@ -71195,6 +75317,14 @@
 			}
 		]
 	},
+	"item_56111": {
+		"entries": [
+			{
+				"recipeId": 11511,
+				"type": "Recipe"
+			}
+		]
+	},
 	"item_56124": {
 		"entries": [
 			{
@@ -71247,6 +75377,14 @@
 		"entries": [
 			{
 				"recipeId": 11530,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_56131": {
+		"entries": [
+			{
+				"recipeId": 11531,
 				"type": "Recipe"
 			}
 		]
@@ -71338,6 +75476,14 @@
 		"entries": [
 			{
 				"recipeId": 11610,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_56211": {
+		"entries": [
+			{
+				"recipeId": 11611,
 				"type": "Recipe"
 			}
 		]
@@ -71586,6 +75732,9 @@
 	"item_56512": {
 		"entries": [ ]
 	},
+	"item_56513": {
+		"entries": [ ]
+	},
 	"item_59": {
 		"entries": [
 			{
@@ -71685,6 +75834,9 @@
 				"type": "NpcGift"
 			}
 		]
+	},
+	"item_60010": {
+		"entries": [ ]
 	},
 	"item_6004": {
 		"entries": [
@@ -72554,83 +76706,7 @@
 	"item_61": {
 		"entries": [
 			{
-				"npc": "NPC_Alzaneth",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Anaberyl",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Asparagus",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Burl",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_CaptainGregory",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_ChancellorAlgest",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_ChancellorVexford",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_ChristinaFells",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_ClassicJim",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Corinth",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_CynthiaRolfe",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_DevilleNeth",
-				"type": "NpcGift"
-			},
-			{
 				"npc": "NPC_DovieDarbie",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_DukeOfFlapbule",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_ElectraBreakdawn",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Elune",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_FarsightFlemmings",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Fenna",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_FransescaMuradrake",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Fuzzlebun",
 				"type": "NpcGift"
 			},
 			{
@@ -72639,22 +76715,6 @@
 			},
 			{
 				"npc": "NPC_Gonchakal",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Gossamyr",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_GrimJim",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_GuzorHarrison",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Hamilton",
 				"type": "NpcGift"
 			},
 			{
@@ -72674,55 +76734,7 @@
 				"type": "NpcGift"
 			},
 			{
-				"npc": "NPC_JennyFoster",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Jerasen",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_JurlBlackhammer",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_JustinSmoot",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_LeonDasterre",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_MarraWoodwright",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_MeghanOlliver",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_MichaelIrasce",
-				"type": "NpcGift"
-			},
-			{
 				"npc": "NPC_Mirraverre",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_OrmondNeth",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Orrrilund",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Parella",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Paullus",
 				"type": "NpcGift"
 			},
 			{
@@ -72738,27 +76750,7 @@
 				"type": "NpcGift"
 			},
 			{
-				"npc": "NPC_Pumza",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_RebeccahTheWhisperer",
-				"type": "NpcGift"
-			},
-			{
 				"npc": "NPC_RiShin",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_SageFestoon",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_SamVeilmoor",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_SerHackley",
 				"type": "NpcGift"
 			},
 			{
@@ -72770,47 +76762,7 @@
 				"type": "NpcGift"
 			},
 			{
-				"npc": "NPC_SirAbbley",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_SirBrooker",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_SirFisk",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_SirHughes",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Skitters",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_SlimOstren",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Sourgum",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_StevenPoplar",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_StromFarblood",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Sulafa",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_Tamilla",
+				"npc": "NPC_Solata",
 				"type": "NpcGift"
 			},
 			{
@@ -72822,19 +76774,7 @@
 				"type": "NpcGift"
 			},
 			{
-				"npc": "NPC_Tessa",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_UnoraVeilmoor",
-				"type": "NpcGift"
-			},
-			{
 				"npc": "NPC_Valeria",
-				"type": "NpcGift"
-			},
-			{
-				"npc": "NPC_WinstonVeilmoor",
 				"type": "NpcGift"
 			},
 			{
@@ -75293,6 +79233,12 @@
 	"item_6485": {
 		"entries": [ ]
 	},
+	"item_6486": {
+		"entries": [ ]
+	},
+	"item_6487": {
+		"entries": [ ]
+	},
 	"item_6491": {
 		"entries": [
 			{
@@ -75761,6 +79707,14 @@
 			}
 		]
 	},
+	"item_6660": {
+		"entries": [
+			{
+				"npc": "Egg3",
+				"type": "NpcGift"
+			}
+		]
+	},
 	"item_6661": {
 		"entries": [ ]
 	},
@@ -75896,6 +79850,862 @@
 		"entries": [
 			{
 				"recipeId": 1294,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6679": {
+		"entries": [ ]
+	},
+	"item_6680": {
+		"entries": [ ]
+	},
+	"item_6682": {
+		"entries": [ ]
+	},
+	"item_6684": {
+		"entries": [ ]
+	},
+	"item_6686": {
+		"entries": [ ]
+	},
+	"item_6688": {
+		"entries": [ ]
+	},
+	"item_6690": {
+		"entries": [ ]
+	},
+	"item_6692": {
+		"entries": [ ]
+	},
+	"item_6694": {
+		"entries": [ ]
+	},
+	"item_6696": {
+		"entries": [ ]
+	},
+	"item_6698": {
+		"entries": [ ]
+	},
+	"item_6700": {
+		"entries": [ ]
+	},
+	"item_6702": {
+		"entries": [ ]
+	},
+	"item_6707": {
+		"entries": [ ]
+	},
+	"item_6708": {
+		"entries": [
+			{
+				"recipeId": 1295,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6709": {
+		"entries": [
+			{
+				"recipeId": 1296,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6710": {
+		"entries": [
+			{
+				"recipeId": 1311,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6711": {
+		"entries": [
+			{
+				"recipeId": 1312,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6712": {
+		"entries": [
+			{
+				"recipeId": 1313,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6713": {
+		"entries": [
+			{
+				"recipeId": 1314,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6714": {
+		"entries": [
+			{
+				"recipeId": 1315,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6715": {
+		"entries": [
+			{
+				"recipeId": 1316,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6716": {
+		"entries": [
+			{
+				"recipeId": 1317,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6717": {
+		"entries": [
+			{
+				"recipeId": 1318,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6718": {
+		"entries": [
+			{
+				"recipeId": 1319,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6719": {
+		"entries": [
+			{
+				"recipeId": 1320,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6720": {
+		"entries": [
+			{
+				"recipeId": 1321,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6721": {
+		"entries": [
+			{
+				"recipeId": 1322,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6722": {
+		"entries": [
+			{
+				"recipeId": 1323,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6723": {
+		"entries": [
+			{
+				"npc": "NPC_Arnold",
+				"type": "Vendor"
+			}
+		]
+	},
+	"item_6724": {
+		"entries": [
+			{
+				"recipeId": 1401,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6725": {
+		"entries": [
+			{
+				"recipeId": 1402,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6726": {
+		"entries": [
+			{
+				"recipeId": 1403,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6727": {
+		"entries": [
+			{
+				"recipeId": 1404,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6728": {
+		"entries": [
+			{
+				"recipeId": 1405,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6729": {
+		"entries": [
+			{
+				"recipeId": 1406,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6730": {
+		"entries": [
+			{
+				"recipeId": 1407,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6731": {
+		"entries": [
+			{
+				"recipeId": 1408,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6732": {
+		"entries": [
+			{
+				"recipeId": 1409,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6733": {
+		"entries": [
+			{
+				"recipeId": 1410,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6734": {
+		"entries": [
+			{
+				"recipeId": 1411,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6735": {
+		"entries": [
+			{
+				"recipeId": 1412,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6736": {
+		"entries": [
+			{
+				"recipeId": 1413,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6737": {
+		"entries": [
+			{
+				"recipeId": 1414,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6738": {
+		"entries": [
+			{
+				"recipeId": 1415,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6739": {
+		"entries": [
+			{
+				"recipeId": 1416,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6740": {
+		"entries": [
+			{
+				"recipeId": 1417,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6741": {
+		"entries": [
+			{
+				"recipeId": 1418,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6742": {
+		"entries": [
+			{
+				"recipeId": 1419,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6743": {
+		"entries": [
+			{
+				"recipeId": 1420,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6744": {
+		"entries": [
+			{
+				"recipeId": 1421,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6745": {
+		"entries": [
+			{
+				"recipeId": 1422,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6746": {
+		"entries": [
+			{
+				"recipeId": 1423,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6747": {
+		"entries": [
+			{
+				"recipeId": 1424,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6748": {
+		"entries": [
+			{
+				"recipeId": 1425,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6749": {
+		"entries": [
+			{
+				"recipeId": 1426,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6750": {
+		"entries": [
+			{
+				"recipeId": 1427,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6751": {
+		"entries": [
+			{
+				"recipeId": 1428,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6752": {
+		"entries": [
+			{
+				"recipeId": 1429,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6753": {
+		"entries": [
+			{
+				"recipeId": 1430,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6754": {
+		"entries": [
+			{
+				"recipeId": 1431,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6755": {
+		"entries": [
+			{
+				"recipeId": 1432,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6756": {
+		"entries": [
+			{
+				"recipeId": 1433,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6757": {
+		"entries": [
+			{
+				"recipeId": 1434,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6758": {
+		"entries": [
+			{
+				"recipeId": 1435,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6759": {
+		"entries": [
+			{
+				"recipeId": 1436,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6760": {
+		"entries": [
+			{
+				"recipeId": 1437,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6761": {
+		"entries": [
+			{
+				"recipeId": 1438,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6762": {
+		"entries": [
+			{
+				"recipeId": 1439,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6763": {
+		"entries": [
+			{
+				"recipeId": 1440,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6764": {
+		"entries": [
+			{
+				"recipeId": 1441,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6765": {
+		"entries": [
+			{
+				"recipeId": 1442,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6766": {
+		"entries": [
+			{
+				"recipeId": 1443,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6767": {
+		"entries": [
+			{
+				"recipeId": 1444,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6768": {
+		"entries": [
+			{
+				"recipeId": 1445,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6769": {
+		"entries": [
+			{
+				"recipeId": 1446,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6770": {
+		"entries": [
+			{
+				"recipeId": 1447,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6771": {
+		"entries": [
+			{
+				"recipeId": 1448,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6772": {
+		"entries": [
+			{
+				"recipeId": 1449,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6773": {
+		"entries": [
+			{
+				"recipeId": 1450,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6774": {
+		"entries": [
+			{
+				"recipeId": 1451,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6775": {
+		"entries": [
+			{
+				"recipeId": 1452,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6776": {
+		"entries": [
+			{
+				"recipeId": 1453,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6777": {
+		"entries": [
+			{
+				"recipeId": 1454,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6778": {
+		"entries": [ ]
+	},
+	"item_6779": {
+		"entries": [ ]
+	},
+	"item_6780": {
+		"entries": [
+			{
+				"recipeId": 1455,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6781": {
+		"entries": [
+			{
+				"recipeId": 1456,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6782": {
+		"entries": [
+			{
+				"recipeId": 1457,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6783": {
+		"entries": [
+			{
+				"recipeId": 1458,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6784": {
+		"entries": [
+			{
+				"recipeId": 1459,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6785": {
+		"entries": [
+			{
+				"recipeId": 1460,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6786": {
+		"entries": [
+			{
+				"recipeId": 1461,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6787": {
+		"entries": [
+			{
+				"recipeId": 1462,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6788": {
+		"entries": [
+			{
+				"recipeId": 1463,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6789": {
+		"entries": [
+			{
+				"recipeId": 1464,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6790": {
+		"entries": [
+			{
+				"recipeId": 1465,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6791": {
+		"entries": [
+			{
+				"recipeId": 1466,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6792": {
+		"entries": [
+			{
+				"recipeId": 1467,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6793": {
+		"entries": [
+			{
+				"recipeId": 1468,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6794": {
+		"entries": [
+			{
+				"recipeId": 1469,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6795": {
+		"entries": [
+			{
+				"recipeId": 1470,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6796": {
+		"entries": [
+			{
+				"recipeId": 1471,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6797": {
+		"entries": [
+			{
+				"recipeId": 1472,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6798": {
+		"entries": [
+			{
+				"recipeId": 1473,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6799": {
+		"entries": [
+			{
+				"recipeId": 1474,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6800": {
+		"entries": [
+			{
+				"recipeId": 1475,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6801": {
+		"entries": [
+			{
+				"recipeId": 1476,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6802": {
+		"entries": [
+			{
+				"recipeId": 1477,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6803": {
+		"entries": [
+			{
+				"recipeId": 1478,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6804": {
+		"entries": [
+			{
+				"recipeId": 1479,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6805": {
+		"entries": [
+			{
+				"recipeId": 1480,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6806": {
+		"entries": [
+			{
+				"recipeId": 1351,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6807": {
+		"entries": [
+			{
+				"recipeId": 1297,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6809": {
+		"entries": [
+			{
+				"npc": "NPC_DevilleNeth",
+				"type": "NpcGift"
+			},
+			{
+				"recipeId": 1298,
+				"type": "Recipe"
+			}
+		]
+	},
+	"item_6810": {
+		"entries": [
+			{
+				"npc": "NPC_GrimJim",
+				"type": "NpcGift"
+			},
+			{
+				"recipeId": 1299,
 				"type": "Recipe"
 			}
 		]

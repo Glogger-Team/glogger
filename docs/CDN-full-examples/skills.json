@@ -3,7 +3,8 @@
 		"AdvancementHints": {
 			"50": "To earn more XP in Alchemy, defeat a fabled dragon of yore, or gain favor with Strom Farblood in Statehelm.",
 			"60": "To earn more XP in Alchemy, gain favor with Strom Farblood in Statehelm.",
-			"70": "To earn more XP in Alchemy, gain favor with Strom Farblood in Statehelm."
+			"70": "To earn more XP in Alchemy, gain favor with Strom Farblood in Statehelm.",
+			"80": "To earn more XP in Alchemy, gain favor with Strom Farblood in Statehelm."
 		},
 		"Combat": false,
 		"Description": "The art of combining esoteric things together to make potions and poisons.",
@@ -60,6 +61,9 @@
 			},
 			"70": {
 				"BonusToSkill": "BattleChemistry"
+			},
+			"75": {
+				"BonusToSkill": "Cheesemaking"
 			},
 			"80": {
 				"BonusToSkill": "Toolcrafting"
@@ -1296,6 +1300,9 @@
 				"BonusToSkill": "Anatomy",
 				"Notes": "Butchery yields rare meat or organs: +3% (total 15%)"
 			},
+			"46": {
+				"BonusToSkill": "Swimming"
+			},
 			"48": {
 				"Notes": "Archery/Crossbow chance of critical hit: +1% (total 6%)\nButchery yields extra bones: +2% (total 16%)"
 			},
@@ -1363,6 +1370,9 @@
 			},
 			"48": {
 				"Notes": "Archery/Crossbow chance of critical hit: +1% (total 6%)"
+			},
+			"49": {
+				"BonusToSkill": "Cheesemaking"
 			},
 			"50": {
 				"Notes": "See Advanced Combat Info"
@@ -2413,6 +2423,12 @@
 			"25": {
 				"Recipe": "FishyPotPie"
 			},
+			"30": {
+				"BonusToSkill": "SushiPreparation"
+			},
+			"35": {
+				"BonusToSkill": "Swimming"
+			},
 			"40": {
 				"Recipe": "FishSandwich"
 			},
@@ -2427,6 +2443,9 @@
 			},
 			"60": {
 				"Recipe": "BeerBatteredFish"
+			},
+			"65": {
+				"BonusToSkill": "SushiPreparation"
 			},
 			"75": {
 				"BonusToSkill": "Fishing"
@@ -3187,6 +3206,9 @@
 			"25": {
 				"BonusToSkill": "FlowerArrangement"
 			},
+			"35": {
+				"BonusToSkill": "Shieldwright"
+			},
 			"50": {
 				"BonusToSkill": "FlowerArrangement"
 			}
@@ -3777,6 +3799,9 @@
 			"60": {
 				"BonusToSkill": "Hammer"
 			},
+			"65": {
+				"BonusToSkill": "Shieldwright"
+			},
 			"70": {
 				"BonusToSkill": "Armorsmithing"
 			},
@@ -3785,6 +3810,9 @@
 			},
 			"80": {
 				"BonusToSkill": "Hammer"
+			},
+			"85": {
+				"BonusToSkill": "Shieldwright"
 			},
 			"90": {
 				"BonusToSkill": "Toolcrafting"
@@ -3919,7 +3947,7 @@
 			"12": {
 				"Recipe": "TapAlcoholKeg"
 			},
-			"40": {
+			"41": {
 				"Notes": "Can age an extra cask of wine or hard liquor (for a total of 3 at a time)"
 			}
 		},
@@ -4431,6 +4459,9 @@
 			"80": {
 				"BonusToSkill": "Bowyery"
 			},
+			"85": {
+				"BonusToSkill": "Shieldwright"
+			},
 			"95": {
 				"BonusToSkill": "Fletching"
 			}
@@ -4653,6 +4684,9 @@
 			"70": {
 				"BonusToSkill": "Brewing"
 			},
+			"75": {
+				"BonusToSkill": "Cheesemaking"
+			},
 			"80": {
 				"BonusToSkill": "IceMagic"
 			}
@@ -4689,6 +4723,51 @@
 			"CORPSETALKING_XP_EARNED_MOD"
 		],
 		"XpTable": "TypicalNoncombatSkill"
+	},
+	"CosmeticAlchemy": {
+		"Combat": false,
+		"Description": "A sub-skill of Alchemy used to make concoctions specifically for personal cosmetic usage, such as hair products.",
+		"GuestLevelCap": 15,
+		"Id": 189,
+		"MaxBonusLevels": 25,
+		"Parents": [
+			"Alchemy",
+			"Cosmetology"
+		],
+		"PassiveAdvancementTable": "ModestPassive",
+		"Rewards": {
+			"10": {
+				"BonusToSkill": "Cosmetology"
+			},
+			"20": {
+				"BonusToSkill": "Cosmetology"
+			},
+			"30": {
+				"BonusToSkill": "Cosmetology"
+			},
+			"40": {
+				"BonusToSkill": "Cosmetology"
+			},
+			"50": {
+				"BonusToSkill": "Cosmetology"
+			}
+		},
+		"XpTable": "TypicalNoncombatSkill",
+		"_RecipeIngredientKeywords": [
+			"CosmeticIngredient"
+		]
+	},
+	"Cosmetology": {
+		"Combat": false,
+		"Description": "The study of beauty treatments. This is an umbrella skill that represents generalized cosmetology knowledge.",
+		"GuestLevelCap": 15,
+		"Id": 184,
+		"IsUmbrellaSkill": true,
+		"MaxBonusLevels": 125,
+		"Name": "Cosmetology",
+		"Parents": [ ],
+		"Rewards": { },
+		"XpTable": "None"
 	},
 	"Cow": {
 		"ActiveAdvancementTable": "PlayerCow",
@@ -4818,6 +4897,9 @@
 			},
 			"75": {
 				"BonusToSkill": "Unarmed"
+			},
+			"85": {
+				"BonusToSkill": "Cheesemaking"
 			},
 			"95": {
 				"BonusToSkill": "Leatherworking"
@@ -5248,6 +5330,7 @@
 			"Spider",
 			"GiantBat",
 			"Warden",
+			"Pig",
 			"Unarmed",
 			"Psychology",
 			"AnimalHandling",
@@ -5338,6 +5421,8 @@
 		"MaxBonusLevels": 25,
 		"Name": "Endurance",
 		"PassiveAdvancementTable": "Endurance",
+		"ProdigyEnabledInteractionFlag": "Prodigy_Endurance",
+		"ProdigyXpPerLevel": 250000,
 		"Rewards": {
 			"2": {
 				"Ability": "DigDeep1"
@@ -5360,6 +5445,9 @@
 			"38": {
 				"Ability": "DigDeep4"
 			},
+			"40": {
+				"BonusToSkill": "Swimming"
+			},
 			"45": {
 				"BonusToSkill": "Unarmed"
 			},
@@ -5374,6 +5462,9 @@
 			},
 			"75": {
 				"BonusToSkill": "Riding"
+			},
+			"80": {
+				"BonusToSkill": "Swimming"
 			},
 			"85": {
 				"BonusToSkill": "Crossbow"
@@ -5621,6 +5712,8 @@
 			"Archery",
 			"Shield",
 			"Bard",
+			"SpiritFox",
+			"Warden",
 			"Unarmed",
 			"Psychology",
 			"AnimalHandling",
@@ -5760,6 +5853,9 @@
 			},
 			"70": {
 				"BonusToSkill": "Angling"
+			},
+			"75": {
+				"BonusToSkill": "Swimming"
 			},
 			"100": {
 				"BonusToSkill": "Angling"
@@ -6089,6 +6185,9 @@
 			"70": {
 				"BonusToSkill": "WeatherWitching"
 			},
+			"75": {
+				"BonusToSkill": "SituationalAwareness"
+			},
 			"80": {
 				"BonusToSkill": "Angling"
 			}
@@ -6137,6 +6236,7 @@
 		"MaxBonusLevels": 25,
 		"Name": "Gaming",
 		"Parents": [ ],
+		"PassiveAdvancementTable": "Gaming",
 		"Rewards": {
 			"7": {
 				"Notes": "Improved Gaming Intuition (Monsters and Mantids)"
@@ -6292,6 +6392,9 @@
 			},
 			"35": {
 				"BonusToSkill": "Mentalism"
+			},
+			"38": {
+				"BonusToSkill": "SituationalAwareness"
 			},
 			"40": {
 				"BonusToSkill": "Lore"
@@ -6844,9 +6947,45 @@
 			},
 			"35": {
 				"BonusToSkill": "SpiritFox"
+			},
+			"65": {
+				"BonusToSkill": "Cheesemaking"
 			}
 		},
 		"XpTable": "Gourmand"
+	},
+	"Hairdressing": {
+		"AdvancementHints": { },
+		"AuxCombat": false,
+		"Combat": false,
+		"Description": "The art of cutting, styling, dyeing, and treating hair.",
+		"GuestLevelCap": 15,
+		"Id": 185,
+		"InteractionFlagLevelCaps": { },
+		"IsFakeCombatSkill": false,
+		"MaxBonusLevels": 25,
+		"Name": "Hairdressing",
+		"Parents": [
+			"Cosmetology"
+		],
+		"Rewards": {
+			"10": {
+				"BonusToSkill": "Cosmetology"
+			},
+			"20": {
+				"BonusToSkill": "Cosmetology"
+			},
+			"30": {
+				"BonusToSkill": "Cosmetology"
+			},
+			"40": {
+				"BonusToSkill": "Cosmetology"
+			},
+			"50": {
+				"BonusToSkill": "Cosmetology"
+			}
+		},
+		"XpTable": "Hairdressing"
 	},
 	"Hammer": {
 		"ActiveAdvancementTable": "Balanced",
@@ -7019,7 +7158,8 @@
 			"50": "To earn more XP in Hardcore Living, gain favor with Vughal in Gazluk.",
 			"60": "To earn more XP in Hardcore Living, gain favor with Vughal in Gazluk.",
 			"70": "To earn more XP in Hardcore Living, gain favor with Vughal in Gazluk.",
-			"80": "To earn more XP in Hardcore Living, gain favor with a mysterious entity deep beneath Povus."
+			"80": "To earn more XP in Hardcore Living, gain favor with a mysterious entity deep beneath Povus.",
+			"90": "To earn more XP in Hardcore Living, seek knowledge from a moldy lectern outside of Statehelm."
 		},
 		"AuxCombat": true,
 		"Combat": false,
@@ -7167,6 +7307,13 @@
 		"Name": "Ice Magic",
 		"ProdigyEnabledInteractionFlag": "Prodigy_IceMagic",
 		"Rewards": {
+			"100_Fae": {
+				"Ability": [
+					"FreezeSolid9",
+					"IceLightning10"
+				],
+				"Notes": "Access to new research recipe"
+			},
 			"100_Human_Elf_Rakshasa_Orc_Dwarf": {
 				"Notes": "Access to new research recipe"
 			},
@@ -7499,6 +7646,18 @@
 			},
 			"95_Human_Elf_Rakshasa_Orc_Dwarf": {
 				"Notes": "Access to new research recipe"
+			},
+			"96_Fae": {
+				"Ability": "IceArmor10"
+			},
+			"97_Fae": {
+				"Ability": "TundraSpikes9"
+			},
+			"98_Fae": {
+				"Ability": "Frostbite8"
+			},
+			"99_Fae": {
+				"Ability": "Blizzard9"
 			}
 		},
 		"TSysCompatibleCombatSkills": [
@@ -7529,7 +7688,8 @@
 			"50": "To earn more XP in Industry, speak with Sheyna in Rahu.",
 			"60": "To earn more XP in Industry, speak with Sheyna in Rahu.",
 			"70": "To earn more XP in Industry, speak with Tryaka in Povus (note: Povus town's level must be 8+ for Tryaka to arrive)",
-			"80": "To earn more XP in Industry, speak with Korbok in Vidaria."
+			"80": "To earn more XP in Industry, speak with Korbok in Vidaria.",
+			"90": "To earn more XP in Industry, speak with Chancellor Fisher in Statehelm."
 		},
 		"Combat": false,
 		"Description": "Competence in completing tasks to specification. Highly industrious workers can juggle more tasks at once, and earn slightly higher rewards for their hard work.",
@@ -7936,10 +8096,16 @@
 		"XpTable": "Lore"
 	},
 	"MagicalRoasting": {
+		"AdvancementHints": {
+			"70": "To earn more XP in Magical Roasting, gain favor with Smoke Tail in the Statehelm sewers."
+		},
 		"Combat": false,
-		"Description": "Techniques to roast creatures alive with magic. Often considered horrific and immoral, but the results are inarguably delicious.\n\nFor best results, start with weak creatures and work your way up as your skill improves. Don't use huge single blasts -- hit the target with as many different Fire damage instances as possible to increase cooking likelihood. And most importantly: their last Hit Point must be lost to Fire damage (either direct or indirect).",
+		"Description": "Techniques to roast creatures alive with magic. Often considered horrific and immoral, but the results are inarguably tasty.\n\nFor best results, start with weak creatures and work your way up as your skill improves. To have a chance of success, the victim's last Health Point must be lost due to Fire damage (either direct or indirect).",
 		"GuestLevelCap": 0,
 		"Id": 181,
+		"InteractionFlagLevelCaps": {
+			"LevelCap_MagicalRoasting_100": 70
+		},
 		"MaxBonusLevels": 25,
 		"Name": "Magical Roasting",
 		"Parents": [
@@ -7947,7 +8113,7 @@
 		],
 		"PassiveAdvancementTable": "MagicalRoasting",
 		"Rewards": { },
-		"XpTable": "AuxCraftingSkill"
+		"XpTable": "GatheringSkill"
 	},
 	"Meditation": {
 		"AdvancementHints": {
@@ -8243,6 +8409,9 @@
 			},
 			"55_Fae": {
 				"BonusToSkill": "FairyMagic"
+			},
+			"75": {
+				"BonusToSkill": "SituationalAwareness"
 			}
 		},
 		"TSysCompatibleCombatSkills": [
@@ -8540,6 +8709,9 @@
 			},
 			"73": {
 				"BonusToSkill": "Carpentry"
+			},
+			"74": {
+				"BonusToSkill": "SituationalAwareness"
 			},
 			"75": {
 				"BonusToSkill": "Glassblowing"
@@ -10144,9 +10316,13 @@
 			},
 			"75": {
 				"BonusToSkill": "Unarmed"
+			},
+			"80": {
+				"BonusToSkill": "SituationalAwareness"
 			}
 		},
 		"TSysCompatibleCombatSkills": [
+			"Druid",
 			"Unarmed",
 			"Psychology",
 			"AnimalHandling",
@@ -10198,6 +10374,30 @@
 			}
 		},
 		"XpTable": "TypicalNoncombatSkill_CappedAt50"
+	},
+	"Pooping": {
+		"AdvancementHints": { },
+		"AuxCombat": false,
+		"Combat": false,
+		"Description": "The animal-specific skill of creating fertilizer-grade poop. You earn XP in this skill when others clean up your mess.\n\nNote 1: Regardless of the potency of your colon, your specific animal species also has a dramatic impact on the fertilizer quality.\n\nNote 2: your fecal quality is also partially dependent on the quality of your active snack or meal (whichever is better). Food under gourmand level 50 will often yield meager, useless feces.",
+		"GuestLevelCap": 15,
+		"Id": 186,
+		"InteractionFlagLevelCaps": { },
+		"IsFakeCombatSkill": false,
+		"MaxBonusLevels": 25,
+		"Name": "Dungcrafting",
+		"Parents": [
+			"Gardening"
+		],
+		"Rewards": {
+			"20": {
+				"BonusToSkill": "Cow"
+			},
+			"25": {
+				"BonusToSkill": "Pig"
+			}
+		},
+		"XpTable": "Pooping"
 	},
 	"Priest": {
 		"ActiveAdvancementTable": "Balanced",
@@ -10532,6 +10732,9 @@
 			"70": {
 				"BonusToSkill": "ShamanicInfusion"
 			},
+			"75": {
+				"BonusToSkill": "SituationalAwareness"
+			},
 			"85": {
 				"BonusToSkill": "Staff"
 			}
@@ -10686,6 +10889,9 @@
 			},
 			"50": {
 				"Ability": "RabbitScratch6"
+			},
+			"52": {
+				"BonusToSkill": "SituationalAwareness"
 			},
 			"55": {
 				"BonusToSkill": "IceMagic"
@@ -10918,7 +11124,9 @@
 		"AdvancementHints": {
 			"50": "To earn more XP in Riding, gain favor with Mythander in Eltibule.",
 			"60": "To earn more XP in Riding, gain favor with Pasha in Amulna, a town in the Ilmari Desert.",
-			"70": "To earn more XP in Riding, gain favor with Backfat in the Fae Realm."
+			"70": "To earn more XP in Riding, gain favor with Backfat in the Fae Realm.",
+			"80": "To earn more XP in Riding, gain favor with Sir Abbley in Statehelm.",
+			"90": "To earn more XP in Riding, gain favor with Sir Abbley in Statehelm."
 		},
 		"Combat": true,
 		"Description": "Skill in riding terrestrial mounts. Higher skill allows you to keep your mount calm even in terrifying situations. Riding skill is also used when trying to tame wild horses.\n\nEarn XP by riding in many different and dangerous locations.",
@@ -10965,7 +11173,8 @@
 			"50": "To earn more XP in Saddlery, gain favor with Pasha in Amulna, a town in the Ilmari Desert.",
 			"60": "To earn more XP in Saddlery, gain favor with Pasha in Amulna, a town in the Ilmari Desert.",
 			"70": "To earn more XP in Saddlery, gain favor with Felmer in the Fae Realm.",
-			"80": "To earn more XP in Saddlery, gain favor with a mysterious entity deep beneath Povus."
+			"80": "To earn more XP in Saddlery, gain favor with a mysterious entity deep beneath Povus or Christina Fells in Statehelm.",
+			"90": "To earn more XP in Saddlery, gain favor with Christina Fells in Statehelm."
 		},
 		"Combat": false,
 		"Description": "Creating tack for horses, including saddles, saddlebags, and reins.",
@@ -11372,6 +11581,57 @@
 		],
 		"XpTable": "TypicalCombatSkill"
 	},
+	"Shieldwright": {
+		"AdvancementHints": {
+			"70": "To earn more XP in Shieldwright, gain favor with Berand Deftwhisper in Statehelm.",
+			"80": "To earn more XP in Shieldwright, gain favor with Berand Deftwhisper in Statehelm.",
+			"90": "To earn more XP in Shieldwright, gain favor with Berand Deftwhisper in Statehelm."
+		},
+		"AuxCombat": false,
+		"Combat": false,
+		"Description": "Crafting ornate shields. These aren't simple mass-produced shields, but hand-crafted masterpieces, typically with potent magic.",
+		"GuestLevelCap": 15,
+		"Id": 183,
+		"InteractionFlagLevelCaps": {
+			"LevelCap_Shieldwright_100": 90,
+			"LevelCap_Shieldwright_80": 70,
+			"LevelCap_Shieldwright_90": 80
+		},
+		"IsFakeCombatSkill": false,
+		"MaxBonusLevels": 25,
+		"Name": "Shieldwright",
+		"Parents": [
+			"Blacksmithing",
+			"Carpentry"
+		],
+		"Rewards": {
+			"50": {
+				"Recipe": "CraftedShield6"
+			},
+			"51": {
+				"Recipe": "CraftedNecroShield6"
+			},
+			"53": {
+				"Recipe": "CraftedShield6M"
+			},
+			"54": {
+				"Recipe": "CraftedNecroShield6M"
+			},
+			"60": {
+				"BonusToSkill": "Armorsmithing"
+			},
+			"75": {
+				"BonusToSkill": "Shield"
+			},
+			"80": {
+				"BonusToSkill": "Bladesmithing"
+			},
+			"95": {
+				"BonusToSkill": "Shield"
+			}
+		},
+		"XpTable": "TypicalNoncombatSkill_FastTo50"
+	},
 	"SigilScripting": {
 		"AdvancementHints": {
 			"50": "To earn more XP in Sigil Scripting, gain favor with Kohan in Rahu.",
@@ -11422,6 +11682,46 @@
 			},
 			"75": {
 				"BonusToSkill": "Bowyery"
+			}
+		},
+		"XpTable": "AuxCombatSkill"
+	},
+	"SituationalAwareness": {
+		"AdvancementHints": {
+			"50": "To earn more XP in Situational Awareness, gain favor with Rick Snapley in Gazluk.",
+			"60": "To earn more XP in Situational Awareness, gain favor with Rick Snapley in Gazluk.",
+			"70": "To earn more XP in Situational Awareness, gain favor with Pegast in the Fae Realm.",
+			"80": "To earn more XP in Situational Awareness, gain favor with a mysterious entity deep beneath Povus, or Sir Brooker in Statehelm.",
+			"90": "To earn more XP in Situational Awareness, gain favor with Sir Brooker in Statehelm."
+		},
+		"AuxCombat": true,
+		"Combat": false,
+		"Description": "Honing your senses and intuition to detect threats in your environment.\n\nYou earn XP in Situational Awareness by defeating enemies while using the Situational Awareness ability.",
+		"GuestLevelCap": 15,
+		"Id": 187,
+		"InteractionFlagLevelCaps": {
+			"LevelCap_SituationalAwareness_100": 90,
+			"LevelCap_SituationalAwareness_60": 50,
+			"LevelCap_SituationalAwareness_70": 60,
+			"LevelCap_SituationalAwareness_80": 70,
+			"LevelCap_SituationalAwareness_90": 80
+		},
+		"IsFakeCombatSkill": false,
+		"MaxBonusLevels": 25,
+		"Name": "Situational Awareness",
+		"Parents": [ ],
+		"Rewards": {
+			"1": {
+				"Ability": "SituationalAwareness1"
+			},
+			"25": {
+				"Ability": "SituationalAwareness2"
+			},
+			"33": {
+				"BonusToSkill": "Swimming"
+			},
+			"50": {
+				"Ability": "SituationalAwareness3"
 			}
 		},
 		"XpTable": "AuxCombatSkill"
@@ -11762,7 +12062,8 @@
 			"FairyMagic",
 			"Priest",
 			"Warden",
-			"Vampirism"
+			"Vampirism",
+			"FireMagic"
 		],
 		"XpTable": "TypicalCombatSkill"
 	},
@@ -12051,10 +12352,22 @@
 		"XpTable": "AuxCombatSkill"
 	},
 	"SushiPreparation": {
+		"AdvancementHints": {
+			"50": "To earn more XP in Sushi Preparation, speak with Moku in Povus (note: Povus town's level must be 5+ for Moku to arrive)",
+			"60": "To earn more XP in Sushi Preparation, speak with Moku in Povus (note: Povus town's level must be 5+ for Moku to arrive)",
+			"70": "To earn more XP in Sushi Preparation, speak with Moku in Povus (note: Povus town's level must be 5+ for Moku to arrive)"
+		},
 		"Combat": false,
 		"Description": "A sub-skill of Cooking used in the creation of delicious fish meals.",
 		"GuestLevelCap": 0,
 		"Id": 139,
+		"InteractionFlagLevelCaps": {
+			"LevelCap_SushiPreparation_100": 90,
+			"LevelCap_SushiPreparation_60": 50,
+			"LevelCap_SushiPreparation_70": 60,
+			"LevelCap_SushiPreparation_80": 70,
+			"LevelCap_SushiPreparation_90": 80
+		},
 		"MaxBonusLevels": 25,
 		"Name": "Sushi Preparation",
 		"Parents": [
@@ -12077,7 +12390,48 @@
 				"BonusToSkill": "Angling"
 			}
 		},
-		"XpTable": "AuxCraftingSkill"
+		"XpTable": "SushiPreparation"
+	},
+	"Swimming": {
+		"AdvancementHints": {
+			"50": "To earn more XP in Swimming, gain favor with Solata in Sun Vale.",
+			"60": "To earn more XP in Swimming, gain favor with Solata in Sun Vale."
+		},
+		"AuxCombat": true,
+		"Combat": false,
+		"Description": "Moving and functioning underwater.\n\nWhile all heroes have basic competence in swimming, this skill represents extraordinary swimming proficiency... proficiency that can only be learned via deadly underwater combat!",
+		"GuestLevelCap": 15,
+		"Id": 188,
+		"InteractionFlagLevelCaps": {
+			"LevelCap_Swimming_100": 90,
+			"LevelCap_Swimming_60": 50,
+			"LevelCap_Swimming_70": 60,
+			"LevelCap_Swimming_80": 70,
+			"LevelCap_Swimming_90": 80
+		},
+		"IsFakeCombatSkill": true,
+		"MaxBonusLevels": 25,
+		"Name": "Swimming",
+		"Parents": [ ],
+		"PassiveAdvancementTable": "Swimming",
+		"Rewards": {
+			"10": {
+				"Ability": "AirReserves1"
+			},
+			"20": {
+				"Ability": "AirReserves2"
+			},
+			"30": {
+				"Ability": "AirReserves3"
+			},
+			"40": {
+				"Ability": "AirReserves4"
+			},
+			"50": {
+				"Ability": "AirReserves5"
+			}
+		},
+		"XpTable": "AuxCombatSkill"
 	},
 	"Sword": {
 		"ActiveAdvancementTable": "Balanced",
@@ -12961,6 +13315,9 @@
 			"40": {
 				"BonusToSkill": "GiantBat"
 			},
+			"75": {
+				"BonusToSkill": "SituationalAwareness"
+			},
 			"80": {
 				"BonusToSkill": "GiantBat"
 			},
@@ -12971,6 +13328,7 @@
 		"TSysCompatibleCombatSkills": [
 			"Druid",
 			"IceMagic",
+			"FireMagic",
 			"Pig",
 			"ChargedPig",
 			"Deer",
