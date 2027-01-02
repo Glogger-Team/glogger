@@ -14,12 +14,15 @@ describe("zone resolution", () => {
     assert.equal(resolveZoneKey("Serbule"), "AreaSerbule");
     assert.equal(resolveZoneKey("Anagoge Island"), "AreaNewbieIsland");
     assert.equal(resolveZoneKey("Phantom Ilmari Desert"), "AreaDesert2");
+    assert.equal(resolveZoneKey("Winter Nexus"), "AreaCave2");
+    assert.equal(resolveZoneKey("Existential Planes"), "AreaPlanes");
   });
 
   it("resolves game-state aliases to the same keys", () => {
     assert.equal(resolveZoneKey("Ilmari Desert"), "AreaDesert1");
     assert.equal(resolveZoneKey("Gazluk Plateau"), "AreaGazluk");
     assert.equal(resolveZoneKey("Existential Planes"), "AreaPlanes");
+    assert.equal(resolveZoneKey("Winter Nexus"), "AreaCave2");
   });
 
   it("passes a CDN area key through unchanged", () => {

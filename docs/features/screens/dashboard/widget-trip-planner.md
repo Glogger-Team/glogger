@@ -70,7 +70,8 @@ The shared `ZONES` list in `useZoneKeys.ts` is the single source for overworld z
 | AreaPovus | Povus |
 | AreaVidaria | Vidaria |
 | AreaStatehelm | Statehelm |
-| AreaPlanes | Winter Nexus |
+| AreaCave2 | Winter Nexus |
+| AreaPlanes | Existential Planes |
 
 The config panel's bind pad dropdown also includes sub-zones that appear as bind locations (Caves Beneath Gazluk, Caves Under Serbule, Rahu Sewers, Statehelm Undercity). The mushroom circle dropdown is limited to zones known to have circles.
 
