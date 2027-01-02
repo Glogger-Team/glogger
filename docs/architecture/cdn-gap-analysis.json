@@ -3,9 +3,9 @@
     "status": "GAPS FOUND",
     "total_entries": 6003,
     "total_cdn_fields": 75,
-    "parsed_fields_detected": 10,
-    "missing_count": 65,
-    "likely_truly_missing": 65,
+    "parsed_fields_detected": 7,
+    "missing_count": 68,
+    "likely_truly_missing": 68,
     "missing_fields": {
       "AbilityGroup": {
         "count": 227,
@@ -108,6 +108,14 @@
       "AttributesThatDeltaResetTime": {
         "count": 5878,
         "pct": 97.9,
+        "types": [
+          "array<string>"
+        ],
+        "likely_missing": true
+      },
+      "AttributesThatDeltaWorksUnderwater": {
+        "count": 671,
+        "pct": 11.2,
         "types": [
           "array<string>"
         ],
@@ -394,6 +402,14 @@
         ],
         "likely_missing": true
       },
+      "ResetTimeIsOnlineOnly": {
+        "count": 18,
+        "pct": 0.3,
+        "types": [
+          "boolean"
+        ],
+        "likely_missing": true
+      },
       "SelfParticle": {
         "count": 480,
         "pct": 8.0,
@@ -448,6 +464,14 @@
         "pct": 0.5,
         "types": [
           "integer"
+        ],
+        "likely_missing": true
+      },
+      "SummonName": {
+        "count": 66,
+        "pct": 1.1,
+        "types": [
+          "string"
         ],
         "likely_missing": true
       },
@@ -540,7 +564,7 @@
     "parsed_fields_detected": 0,
     "missing_count": 0,
     "likely_truly_missing": 0,
-    "missing_fields": null
+    "missing_fields": {}
   },
   "abilitydynamicspecialvalues.json": {
     "status": "FULLY PARSED",
@@ -549,7 +573,7 @@
     "parsed_fields_detected": 0,
     "missing_count": 0,
     "likely_truly_missing": 0,
-    "missing_fields": null
+    "missing_fields": {}
   },
   "abilitykeywords.json": {
     "status": "FULLY PARSED",
@@ -558,16 +582,24 @@
     "parsed_fields_detected": 0,
     "missing_count": 0,
     "likely_truly_missing": 0,
-    "missing_fields": null
+    "missing_fields": {}
   },
   "advancementtables.json": {
     "status": "GAPS FOUND",
     "total_entries": 592,
     "total_cdn_fields": 251,
-    "parsed_fields_detected": 1,
-    "missing_count": 250,
-    "likely_truly_missing": 250,
+    "parsed_fields_detected": 0,
+    "missing_count": 251,
+    "likely_truly_missing": 251,
     "missing_fields": {
+      "Keywords": {
+        "count": 152,
+        "pct": 25.7,
+        "types": [
+          "array<string>"
+        ],
+        "likely_missing": true
+      },
       "Level_01": {
         "count": 541,
         "pct": 91.4,
@@ -2574,9 +2606,9 @@
     "status": "GAPS FOUND",
     "total_entries": 466,
     "total_cdn_fields": 14,
-    "parsed_fields_detected": 2,
-    "missing_count": 12,
-    "likely_truly_missing": 12,
+    "parsed_fields_detected": 0,
+    "missing_count": 14,
+    "likely_truly_missing": 14,
     "missing_fields": {
       "Abilities": {
         "count": 466,
@@ -2635,11 +2667,27 @@
         ],
         "likely_missing": true
       },
+      "PursuitDistanceToTarget": {
+        "count": 2,
+        "pct": 0.4,
+        "types": [
+          "integer"
+        ],
+        "likely_missing": true
+      },
       "ServerDriven": {
         "count": 1,
         "pct": 0.2,
         "types": [
           "boolean"
+        ],
+        "likely_missing": true
+      },
+      "SkirmishRange": {
+        "count": 1,
+        "pct": 0.2,
+        "types": [
+          "integer"
         ],
         "likely_missing": true
       },
@@ -2777,7 +2825,7 @@
     "parsed_fields_detected": 0,
     "missing_count": 0,
     "likely_truly_missing": 0,
-    "missing_fields": null
+    "missing_fields": {}
   },
   "effects.json": {
     "status": "GAPS FOUND",
@@ -2884,9 +2932,9 @@
     "status": "GAPS FOUND",
     "total_entries": 11600,
     "total_cdn_fields": 48,
-    "parsed_fields_detected": 13,
-    "missing_count": 35,
-    "likely_truly_missing": 35,
+    "parsed_fields_detected": 10,
+    "missing_count": 38,
+    "likely_truly_missing": 38,
     "missing_fields": {
       "AllowInstallInGuildHalls": {
         "count": 83,
@@ -2973,6 +3021,14 @@
         "pct": 4.9,
         "types": [
           "integer"
+        ],
+        "likely_missing": true
+      },
+      "ColorName": {
+        "count": 101,
+        "pct": 0.9,
+        "types": [
+          "string"
         ],
         "likely_missing": true
       },
@@ -3167,6 +3223,22 @@
           "string"
         ],
         "likely_missing": true
+      },
+      "Version": {
+        "count": 64,
+        "pct": 0.6,
+        "types": [
+          "integer"
+        ],
+        "likely_missing": true
+      },
+      "VersionMismatchBehaviors": {
+        "count": 64,
+        "pct": 0.6,
+        "types": [
+          "array<string>"
+        ],
+        "likely_missing": true
       }
     }
   },
@@ -3195,7 +3267,7 @@
     "parsed_fields_detected": 0,
     "missing_count": 0,
     "likely_truly_missing": 0,
-    "missing_fields": null
+    "missing_fields": {}
   },
   "lorebookinfo.json": {
     "status": "GAPS FOUND",
@@ -3470,6 +3542,14 @@
     "missing_count": 45,
     "likely_truly_missing": 45,
     "missing_fields": {
+      "ActiveQuestVersionChangedBehavior": {
+        "count": 1,
+        "pct": 0.0,
+        "types": [
+          "string"
+        ],
+        "likely_missing": true
+      },
       "CheckRequirementsToSustainOnBestow": {
         "count": 3,
         "pct": 0.1,
@@ -3670,12 +3750,6 @@
         ],
         "likely_missing": true
       },
-      "PrerequisiteFavorLevel": {
-        "count": 0,
-        "pct": 0.0,
-        "types": [],
-        "likely_missing": true
-      },
       "QuestFailEffects": {
         "count": 7,
         "pct": 0.2,
@@ -3837,9 +3911,9 @@
     "status": "GAPS FOUND",
     "total_entries": 5152,
     "total_cdn_fields": 44,
-    "parsed_fields_detected": 16,
-    "missing_count": 28,
-    "likely_truly_missing": 28,
+    "parsed_fields_detected": 14,
+    "missing_count": 30,
+    "likely_truly_missing": 30,
     "missing_fields": {
       "ActionLabel": {
         "count": 2867,
@@ -3946,6 +4020,14 @@
         ],
         "likely_missing": true
       },
+      "ReqGender": {
+        "count": 82,
+        "pct": 1.6,
+        "types": [
+          "string"
+        ],
+        "likely_missing": true
+      },
       "RequiredAttributeNonZero": {
         "count": 1,
         "pct": 0.0,
@@ -3975,6 +4057,14 @@
         "pct": 0.0,
         "types": [
           "array<string>"
+        ],
+        "likely_missing": true
+      },
+      "ResultName": {
+        "count": 110,
+        "pct": 2.1,
+        "types": [
+          "string"
         ],
         "likely_missing": true
       },
@@ -4073,9 +4163,9 @@
     "status": "GAPS FOUND",
     "total_entries": 189,
     "total_cdn_fields": 30,
-    "parsed_fields_detected": 7,
-    "missing_count": 23,
-    "likely_truly_missing": 23,
+    "parsed_fields_detected": 6,
+    "missing_count": 24,
+    "likely_truly_missing": 24,
     "missing_fields": {
       "ActiveAdvancementTable": {
         "count": 30,
@@ -4206,6 +4296,14 @@
         ],
         "likely_missing": true
       },
+      "ProdigyXpPerLevel": {
+        "count": 1,
+        "pct": 0.5,
+        "types": [
+          "integer"
+        ],
+        "likely_missing": true
+      },
       "RecipeIngredientKeywords": {
         "count": 6,
         "pct": 3.2,
@@ -4325,9 +4423,9 @@
     "status": "GAPS FOUND",
     "total_entries": 93,
     "total_cdn_fields": 16,
-    "parsed_fields_detected": 1,
-    "missing_count": 15,
-    "likely_truly_missing": 15,
+    "parsed_fields_detected": 0,
+    "missing_count": 16,
+    "likely_truly_missing": 16,
     "missing_fields": {
       "Area": {
         "count": 93,
@@ -4448,6 +4546,14 @@
           "string"
         ],
         "likely_missing": true
+      },
+      "SpecialType": {
+        "count": 1,
+        "pct": 1.1,
+        "types": [
+          "string"
+        ],
+        "likely_missing": true
       }
     }
   },
@@ -4532,7 +4638,7 @@
     "parsed_fields_detected": 0,
     "missing_count": 0,
     "likely_truly_missing": 0,
-    "missing_fields": null
+    "missing_fields": {}
   },
   "xptables.json": {
     "status": "GAPS FOUND",
