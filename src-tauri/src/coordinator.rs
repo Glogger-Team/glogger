@@ -878,6 +878,12 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         {
             watcher.set_player_name(name.to_string());
         }
+        // Seed session-marker timestamp conversion from persisted settings so
+        // a mid-session resume without a login line still uses the log clock
+        // instead of poll-detection time.
+        let tz_settings = self.settings.get();
+        watcher.set_timezone_offset_seconds(tz_settings.timezone_offset_seconds);
+        watcher.set_manual_timezone_override(tz_settings.manual_timezone_override);
 
         // Start watching
         watcher.start()?;
@@ -1159,7 +1165,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         if catchup_total.is_some() {
             chat_span = Some(StartupTimer::start("catchup: chat delta read + drain"));
         }
+        let manual_timezone_override = self.settings.get().manual_timezone_override;
         if let Some(watcher) = &mut self.chat_watcher {
+            watcher.set_manual_timezone_override(manual_timezone_override);
             let batch_start = watcher.get_position();
             let events = watcher.poll()?;
             // D5-47: the poll above consumed the tail's bytes before the
@@ -1475,11 +1483,11 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         // inner None means the identity was already cleared (e.g. after logout).
         let mut pre_server_event_identity: Option<Option<(String, String)>> = None;
 
-        // Get timezone offset for converting Chat.log local timestamps to UTC
-        let tz_offset = self
-            .settings
-            .get()
-            .manual_timezone_override
+        // Get timezone offset for converting Chat.log local timestamps to UTC.
+        // A login line's ServerDetected within this batch may update the
+        // automatic offset; manual override always wins.
+        let manual_tz_override = self.settings.get().manual_timezone_override;
+        let tz_offset = manual_tz_override
             .or(self.settings.get().timezone_offset_seconds)
             .unwrap_or(0);
         // Twin-collapse slot for unresolvable-skill sightings (English
@@ -1524,14 +1532,23 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         // D5-47 raw-first: convert and insert the raw rows BEFORE any
         // structured dispatch write, so a raw-batch failure returns with
         // zero dispatch side effects and the rewound tail replays cleanly.
-        // Conversion is pure (same function + same pre-batch `tz_offset`
-        // the drain below uses), and `INSERT OR IGNORE` makes a replayed
-        // batch collapse row-for-row.
+        // Conversion is pure (same function + same per-line offset in force
+        // at each line's file position that the drain below uses), and
+        // `INSERT OR IGNORE` makes a replayed batch collapse row-for-row.
         let mut staged: Vec<crate::chat_parser::ChatMessage> = Vec::new();
+        let mut staged_tz_offset = tz_offset;
         for event in &events {
+            if let LogEvent::ServerDetected {
+                timezone_offset_seconds: Some(offset),
+                ..
+            } = event
+                && manual_tz_override.is_none()
+            {
+                staged_tz_offset = *offset;
+            }
             if let LogEvent::ChatMessage(msg, ..) = event {
                 let mut msg = msg.clone();
-                msg.timestamp = chat_local_to_utc(msg.timestamp, tz_offset);
+                msg.timestamp = chat_local_to_utc(msg.timestamp, staged_tz_offset);
                 staged.push(msg);
             }
         }
@@ -1559,6 +1576,7 @@ impl<R: Runtime> DataIngestCoordinator<R> {
             }
         };
 
+        let mut dispatch_tz_offset = tz_offset;
         for event in events {
             match event {
                 LogEvent::ChatMessage(msg, session_tag, offset) => {
@@ -1569,9 +1587,10 @@ impl<R: Runtime> DataIngestCoordinator<R> {
                     // dedup correctly.
                     let local_ts = format_db_timestamp(msg.timestamp);
 
-                    // Convert chat timestamp from local time to UTC
+                    // Convert chat timestamp from local time to UTC using the
+                    // offset in force at this line's file position.
                     let mut msg = msg;
-                    msg.timestamp = chat_local_to_utc(msg.timestamp, tz_offset);
+                    msg.timestamp = chat_local_to_utc(msg.timestamp, dispatch_tz_offset);
 
                     // Per-occurrence line identity for the ledger guards:
                     // `file:offset` is stable across rescans (byte offsets
@@ -1934,6 +1953,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
 
                     // Store timezone offset for chat timestamp conversion
                     if let Some(offset) = timezone_offset_seconds {
+                        if manual_tz_override.is_none() {
+                            dispatch_tz_offset = offset;
+                        }
                         startup_log!("Timezone offset detected: {}s from UTC", offset);
                         if let Err(e) = self.settings.update_with(None, move |settings| {
                             if settings.timezone_offset_seconds == Some(offset) {
@@ -5524,6 +5546,98 @@ mod retryable_player_drain_tests {
         // Repeated stop with no player watcher left must not add a boundary.
         assert!(coord.stop_player_log_tailing().is_ok());
         assert_eq!(count_boundary(), 2);
+    }
+
+    #[test]
+    fn live_batch_login_boundary_precedes_chat_currency_delta() {
+        let dir = tmpdir("currency-boundary-batch-order");
+        let app = tauri::test::mock_app();
+        let pool = pool();
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute(
+                "INSERT INTO game_state_currencies
+                    (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+                 VALUES ('Switcher','Dreva','GOLD',500,'2026-10-26','snapshot')",
+                [],
+            )
+            .unwrap();
+        }
+        let mut coord = coordinator(pool.clone(), &dir, &app);
+        let initial_login_ts = parse_db_timestamp("2026-10-26 11:00:00").expect("initial login");
+        assert!(
+            coord
+                .process_chat_events(vec![LogEvent::CharacterLogin {
+                    character_name: "Switcher".to_string(),
+                    timestamp: initial_login_ts,
+                    area: None,
+                    server_name: Some("Dreva".to_string()),
+                }])
+                .is_ok()
+        );
+        coord.game_state.set_live_mode();
+        // Login line: local 12:00:00 at -07:00 -> boundary UTC 19:00:00.
+        let login_ts = parse_db_timestamp("2026-10-26 19:00:00").expect("login ts");
+        // Chat line: local 12:00:05 at -07:00 -> chat UTC 19:00:05.
+        let chat_ts = parse_db_timestamp("2026-10-26 12:00:05").expect("chat ts");
+        let message = crate::chat_parser::ChatMessage {
+            timestamp: chat_ts,
+            channel: Some("Status".to_string()),
+            sender: None,
+            message: "You received 10 Councils.".to_string(),
+            is_system: true,
+            from_player: None,
+            item_links: Vec::new(),
+            json_type: None,
+            json_body: None,
+        };
+        assert!(
+            coord
+                .process_chat_events(vec![
+                    LogEvent::ServerDetected {
+                        server_name: "Dreva".to_string(),
+                        character_name: "Switcher".to_string(),
+                        timezone_offset_seconds: Some(-25200),
+                    },
+                    LogEvent::CharacterLogin {
+                        character_name: "Switcher".to_string(),
+                        timestamp: login_ts,
+                        area: None,
+                        server_name: Some("Dreva".to_string()),
+                    },
+                    LogEvent::ChatMessage(message, None, 0),
+                ])
+                .is_ok()
+        );
+        let conn = pool.get().expect("read conn");
+        let rows: Vec<(String, i64, i64, String)> = conn
+            .prepare(
+                "SELECT timestamp, amount, delta, source FROM currency_quantity_history
+                 ORDER BY timestamp, rowid",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "2026-10-26 19:00:00".to_string(),
+                    500,
+                    0,
+                    "session_boundary".to_string()
+                ),
+                (
+                    "2026-10-26 19:00:05".to_string(),
+                    510,
+                    10,
+                    "chat_event".to_string()
+                ),
+            ],
+            "boundary snapshot and same-batch chat delta must use the same post-ServerDetected offset"
+        );
     }
 
     #[test]
