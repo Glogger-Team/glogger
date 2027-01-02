@@ -300,17 +300,31 @@ describe("planConsolidation", () => {
       ["Apple", "Ore"],
     );
 
-    // Alt mode also scopes by category and what the bank holds.
-    const alt = planConsolidation(ownedItems, {
+    // Alt-mode category filter alone: both items pass bank-held, Food keeps Apple.
+    const categoryOnly = planConsolidation(ownedItems, {
       ...context({
         includeAlts: true,
         category: "Food",
+        bankHeldItems: new Set(["Apple", "Ore"]),
+      }),
+      itemMeta: baseMeta,
+    });
+    assert.deepEqual(
+      categoryOnly.moves.map((m) => m.itemName),
+      ["Apple"],
+    );
+
+    // Alt-mode bank-held filter alone: no category filter, Apple passes, Ore excluded.
+    const bankHeldOnly = planConsolidation(ownedItems, {
+      ...context({
+        includeAlts: true,
+        category: "",
         bankHeldItems: new Set(["Apple"]),
       }),
       itemMeta: baseMeta,
     });
     assert.deepEqual(
-      alt.moves.map((m) => m.itemName),
+      bankHeldOnly.moves.map((m) => m.itemName),
       ["Apple"],
     );
   });
@@ -429,7 +443,9 @@ describe("planConsolidation", () => {
   it("handles unresolved item metadata without false capacity blocks", () => {
     const plan = planConsolidation(
       [owned("V_SERB", "Mystery", 3), owned("V_ELT", "Mystery", 2)],
-      context(),
+      // Tight finite capacity: a non-stackable fallback (maxStack=1) would need
+      // an extra slot and block the move; unresolved metadata stays Infinity.
+      context({ vaultCapacity: (id) => (id === "V_SERB" ? 1 : null) }),
     );
     assert.equal(plan.moves.length, 1);
     assert.equal(plan.moves[0].toVaultKey, "V_SERB");

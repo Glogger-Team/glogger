@@ -27,6 +27,8 @@ describe("currencyLabel", () => {
     assert.equal(currencyLabel("A1B"), "A1 B");
     assert.equal(currencyLabel("Gold"), "Gold");
     assert.equal(currencyLabel("Already spaced"), "Already spaced");
+    // Consecutive capitals are intentionally not split (regex only breaks
+    // lower/digit → Uppercase); acronym-prefixed unknown labels stay intact.
     assert.equal(currencyLabel("VIPPoints"), "VIPPoints");
   });
 });

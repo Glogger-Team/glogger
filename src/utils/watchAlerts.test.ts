@@ -38,6 +38,12 @@ describe("watchAlertItemLinks", () => {
         item_id: null,
       },
     ]);
+    assert.deepEqual(
+      watchAlertItemLinks(
+        "[Item: Cow: Moo of Calm 7] and [Item: Mycologist's Display #2]",
+      ).map((link) => link.item_name),
+      ["Cow: Moo of Calm 7", "Mycologist's Display #2"],
+    );
   });
 
   it("extracts multiple links in order, including adjacent links", () => {

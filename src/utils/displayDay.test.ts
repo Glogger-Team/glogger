@@ -114,8 +114,16 @@ describe("displayOffsetSeconds", () => {
   });
 
   it("returns the host local offset for local mode and ignores the server offset", () => {
-    const expected = -new Date().getTimezoneOffset() * 60;
-    assert.equal(displayOffsetSeconds("local", 7200), expected);
-    assert.equal(displayOffsetSeconds("local", 0), expected);
+    const original = Date.prototype.getTimezoneOffset;
+    // Stub a non-UTC host offset (UTC-5) so the sign cannot be masked on UTC CI.
+    Date.prototype.getTimezoneOffset = () => 300;
+    try {
+      assert.equal(displayOffsetSeconds("local", 7200), -18000);
+      assert.equal(displayOffsetSeconds("local", 0), -18000);
+      Date.prototype.getTimezoneOffset = () => -330;
+      assert.equal(displayOffsetSeconds("local", 0), 19800);
+    } finally {
+      Date.prototype.getTimezoneOffset = original;
+    }
   });
 });

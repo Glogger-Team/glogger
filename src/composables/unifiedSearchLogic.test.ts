@@ -64,7 +64,7 @@ describe("searchUnifiedPlayerData", () => {
       [
         {
           label: "CopperOre",
-          detail: "x3 · Backpack · 3g",
+          detail: `x3 · Backpack · ${(3).toLocaleString()}g`,
           score: 90,
           nav: { view: "inventory", subTab: "storage" },
         },
@@ -87,7 +87,7 @@ describe("searchUnifiedPlayerData", () => {
       {
         category: "Your Skills",
         label: "Copperworking",
-        detail: "Lv 8 · 450 XP",
+        detail: `Lv 8 · ${(450).toLocaleString()} XP`,
         navigation: {
           view: "character",
           subTab: "skills",
@@ -100,14 +100,14 @@ describe("searchUnifiedPlayerData", () => {
       {
         category: "Market Values",
         label: "CopperOre",
-        detail: "3g",
+        detail: `${(3).toLocaleString()}g`,
         navigation: { view: "economics", subTab: "market-prices" },
         score: 70,
       },
       {
         category: "Market Values",
         label: "Copper Ingot",
-        detail: "99g",
+        detail: `${(99).toLocaleString()}g`,
         navigation: { view: "economics", subTab: "market-prices" },
         score: 70,
       },
@@ -136,7 +136,7 @@ describe("searchUnifiedPlayerData", () => {
     const market = result.find((c) => c.name === "Market Values")!.results;
     assert.deepEqual(
       market.map((r) => r.detail),
-      ["3g", "99g"],
+      [`${(3).toLocaleString()}g`, `${(99).toLocaleString()}g`],
     );
   });
 });

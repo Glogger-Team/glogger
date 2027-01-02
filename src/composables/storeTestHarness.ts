@@ -33,6 +33,11 @@ registerHooks({
   },
 });
 
+// Global stubs (`setInterval`, `setTimeout`, `document`, and `window` set by
+// `installBackend`) are process-global and intentionally not restored between
+// tests: `node --test` runs each test file in its own process, so isolation
+// comes from per-file process boundaries. If tests ever run in one shared
+// process, restore these stubs explicitly in a per-test hook.
 // Pinia setup stores (e.g. gameStateStore) start background clocks on
 // creation; unref the handles so a test process never hangs on them.
 function unrefIfNodeTimer(handle: unknown) {
