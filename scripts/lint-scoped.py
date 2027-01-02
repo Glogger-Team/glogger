@@ -23,12 +23,12 @@ or comment constructs, stripped-text mismatch, or `--files` synthetic mode
 (no diff content). `runall` scopes never exempt. Other path-matched non-heavy
 scopes (review/sql/parity_ipc/watchers/grids) still activate normally.
 
-Empirical fail-closed coverage (2027-01-02 probe of repo `src/`): 16/330
-`.vue` and 5/196 `.ts` files fail closed by design — mostly division/regex
-inside template-literal expressions, one-line or BOM-prefixed script tags,
-leading HTML comments before `<template>`, and rare `) /` newline splits.
-Coverage above pins the shapes with injected `git_bytes` fixtures; probe a
-real comment-only commit end-to-end when tightening further.
+Empirical fail-closed coverage (2027-01-02 probe of repo `src/`): 19/333
+`.vue` files (14 from the conservative `<pre>` fail-closed rule, 3 leading
+HTML comments before `<template>`, 1 BOM, 1 one-line script tag) and 0/228
+`.ts` files fail closed by design. Coverage above pins the shapes with
+injected `git_bytes` fixtures; probe a real comment-only commit end-to-end
+when tightening further.
 
 Usage:
   python scripts/lint-scoped.py [--base REF] [--plan] [--files PATH ...]
@@ -1635,10 +1635,9 @@ def strip_html_comments(text: str) -> str | None:
                     seg -= 1
                 left = text[seg + 1 : i]
                 if (
-                    "<" in left
-                    or "&" in left
-                    or text[after] in "<&"
-                    or text[i - 1] in "<&"
+                    any(ch in left for ch in "<&{}")
+                    or text[after] in "<&{}"
+                    or text[i - 1] in "<&{}"
                 ):
                     flush()
                     out.append(_COMMENT_BOUNDARY)
@@ -1765,13 +1764,14 @@ def _vue_tag_lang(tag: str) -> tuple[bool, str | None]:
     or malformed attributes so callers fail closed.
     """
     n = len(tag)
+    ws = " \t\r\n\f"
     j = 1
-    while j < n and tag[j] not in " \t\r\n/>":
+    while j < n and tag[j] not in ws + "/>":
         j += 1
     found: str | None = None
     seen = False
     while j < n:
-        while j < n and tag[j] in " \t\r\n":
+        while j < n and tag[j] in ws:
             j += 1
         if j >= n or tag[j] == ">":
             return True, found
@@ -1779,17 +1779,17 @@ def _vue_tag_lang(tag: str) -> tuple[bool, str | None]:
             j += 1
             continue
         start = j
-        while j < n and tag[j] not in " \t\r\n=/>":
+        while j < n and tag[j] not in ws + "=/>":
             j += 1
         if j == start:
             return False, None
         name = tag[start:j].lower()
-        while j < n and tag[j] in " \t\r\n":
+        while j < n and tag[j] in ws:
             j += 1
         value: str | None = None
         if j < n and tag[j] == "=":
             j += 1
-            while j < n and tag[j] in " \t\r\n":
+            while j < n and tag[j] in ws:
                 j += 1
             if j >= n:
                 return False, None
@@ -1805,7 +1805,7 @@ def _vue_tag_lang(tag: str) -> tuple[bool, str | None]:
                 j += 1
             else:
                 value_start = j
-                while j < n and tag[j] not in " \t\r\n>":
+                while j < n and tag[j] not in ws + ">":
                     j += 1
                 value = tag[value_start:j]
         if name == "lang":
@@ -2499,8 +2499,9 @@ def self_test() -> int:
     )
     check(
         "css: comment does not act as a newline gap",
-        strip_css_comments(".a\n.b") != strip_css_comments(".a/*\n*/.b")
-        and strip_css_comments(".a/*\n*/.b") is not None,
+        strip_css_comments(".a\n.b") is not None
+        and strip_css_comments(".a/*\n*/.b") is not None
+        and strip_css_comments(".a\n.b") != strip_css_comments(".a/*\n*/.b"),
     )
     check(
         "html: comment removed without whitespace gap",
@@ -2516,7 +2517,10 @@ def self_test() -> int:
     )
     check(
         "css: comment removal avoids merging tokens",
-        strip_css_comments(".a{font-family:ab}")
+        strip_css_comments(".a{font-family:a/*c*/b}") is not None
+        and strip_css_comments(".a{width:1/**/px}") is not None
+        and strip_css_comments(".a{background:url/*c*/(x)}") is not None
+        and strip_css_comments(".a{font-family:ab}")
         != strip_css_comments(".a{font-family:a/*c*/b}")
         and strip_css_comments(".a{width:1px}")
         != strip_css_comments(".a{width:1/**/px}")
@@ -2533,12 +2537,16 @@ def self_test() -> int:
         != strip_css_comments(css_url_multiline_b),
     )
     check(
-        "html: comment removal avoids merging tag/entity syntax",
-        strip_html_comments("<<!-- c -->div>x</div>")
+        "html: comment removal avoids merging tag/entity/brace syntax",
+        strip_html_comments("<<!-- c -->div>x</div>") is not None
+        and strip_html_comments("&amp<!-- c -->;") is not None
+        and strip_html_comments("{<!-- c -->{ a }}") is not None
+        and strip_html_comments("<<!-- c -->div>x</div>")
         != strip_html_comments("<div>x</div>")
-        and strip_html_comments("&amp<!-- c -->;") != strip_html_comments("&amp;"),
+        and strip_html_comments("&amp<!-- c -->;") != strip_html_comments("&amp;")
+        and strip_html_comments("{<!-- c -->{ a }}") != strip_html_comments("{{ a }}"),
     )
-    tpl_prop_a = "const t = `${obj.return / 2 + {a:1 / b}}`;\nconst s = `// old`;\n"
+    tpl_prop_a = "const t = `${obj.return / 2}`;\nconst s = `// old`;\n"
     tpl_prop_b = tpl_prop_a.replace("// old", "// new")
     tpl_nonnull_a = "const t = `${value! / 2}`;\nconst s = `// old`;\n"
     tpl_nonnull_b = tpl_nonnull_a.replace("// old", "// new")
@@ -2548,6 +2556,18 @@ def self_test() -> int:
         and strip_js_comments(tpl_prop_a) != strip_js_comments(tpl_prop_b)
         and strip_js_comments(tpl_nonnull_a) is not None
         and strip_js_comments(tpl_nonnull_a) != strip_js_comments(tpl_nonnull_b),
+    )
+    vue_ff_a = (
+        "<template>\n  <div>hi</div>\n</template>\n"
+        '<script\flang="tsx">\n// old\nconst x = 1;\n</script>\n'
+    )
+    vue_ff_b = (
+        "<template>\n  <div>hi</div>\n</template>\n"
+        '<script\flang="tsx">\n// new\nconst x = 1;\n</script>\n'
+    )
+    check(
+        "vue: form-feed separated unsupported lang fails closed",
+        strip_vue_comments(vue_ff_a) is None and strip_vue_comments(vue_ff_b) is None,
     )
     check(
         "vue: abrupt comment close does not hide following code",
