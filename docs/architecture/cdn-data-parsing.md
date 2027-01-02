@@ -144,7 +144,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### abilities.json
 
-- **Entries:** 5,877 | **Key format:** ID (`Ability_1234`) | **Total fields:** 72
+- **Entries:** 6,003 | **Key format:** ID (`Ability_1234`) | **Total fields:** 75
 - **Parser:** [`abilities.rs`](../../src-tauri/src/game_data/abilities.rs) | **DB table:** `abilities`
 
 | Field | Type | Coverage | Typed? |
@@ -154,79 +154,80 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | IconID | integer | 100% | yes |
 | Skill | string | 100% | yes |
 | Level | integer | 100% | yes |
-| Keywords | array\<string\> | 97.7% | yes |
+| Keywords | array\<string\> | 97.6% | yes |
 | DamageType | string | 100% | yes |
 | ResetTime | integer, number | 100% | yes |
 | Target | string | 100% | yes |
 | Animation | string | 100% | yes |
-| Prerequisite | string | 62.8% | yes |
-| IsHarmless | boolean | 32.2% | yes |
-| SpecialInfo | string | 34% | yes |
-| WorksUnderwater | boolean | 23.2% | yes |
-| WorksWhileFalling | boolean | 17.4% | yes |
+| Prerequisite | string | 61.8% | yes |
+| IsHarmless | boolean | 32.6% | yes |
+| SpecialInfo | string | 34.2% | yes |
+| WorksUnderwater | boolean | 20.2% | yes |
+| WorksWhileFalling | boolean | 17.7% | yes |
 | PvE | object | 100% | yes (`CombatStats` struct: damage, power_cost, range, rage_cost, accuracy, attribute modifier arrays, plus `extra` catch-all) |
-| PvP | object | varies | yes (`CombatStats` struct, same shape as PvE) |
 | InternalName | string | 100% | yes |
-| SharesResetTimerWith | string | 66.4% | raw_json |
-| UpgradeOf | string | 66.2% | raw_json |
-| CausesOfDeath | array\<string\> | 91.5% | raw_json |
+| SharesResetTimerWith | string | 65.4% | raw_json |
+| UpgradeOf | string | 65.3% | raw_json |
+| CausesOfDeath | array\<string\> | 91.3% | raw_json |
 | AttributesThatDeltaResetTime | array\<string\> | 97.9% | raw_json |
-| AttributesThatDeltaPowerCost | array\<string\> | 75.4% | raw_json |
-| AttributesThatModPowerCost | array\<string\> | 68.8% | raw_json |
-| TargetParticle | string | 62% | raw_json |
-| ItemKeywordReqs | array\<string\> | 61.3% | raw_json |
-| ItemKeywordReqErrorMessage | string | 39% | raw_json |
-| Projectile | string | 17.6% | raw_json |
+| AttributesThatDeltaPowerCost | array\<string\> | 75.0% | raw_json |
+| AttributesThatModPowerCost | array\<string\> | 67.6% | raw_json |
+| TargetParticle | string | 61.6% | raw_json |
+| ItemKeywordReqs | array\<string\> | 60.3% | raw_json |
+| ItemKeywordReqErrorMessage | string | 38.4% | raw_json |
+| Projectile | string | 17.5% | raw_json |
 | ConditionalKeywords | array\<object\> | 15.7% | raw_json |
 | AmmoDescription | string | 10.4% | raw_json |
 | AmmoKeywords | array\<object\> | 10.4% | raw_json |
-| SpecialCasterRequirements | array\<object\>, object | 8.6% | raw_json |
-| SelfParticle | string | 8.1% | raw_json |
-| CanBeOnSidebar | boolean | 7.8% | raw_json |
-| SpecialCasterRequirementsErrorMessage | string | 6.3% | raw_json |
-| CombatRefreshBaseAmount | integer | 6.4% | raw_json |
-| SelfPreParticle | string | 5.8% | raw_json |
-| CanSuppressMonsterShout | boolean | 5.2% | raw_json |
-| AmmoStickChance | integer, number | 4.5% | raw_json |
-| InternalAbility | boolean | 4.2% | raw_json |
-| AbilityGroup | string | 3.6% | raw_json |
-| PetTypeTagReq | string | 3.7% | raw_json |
-| PetTypeTagReqMax | integer | 3.7% | raw_json |
-| DelayLoopTime | integer | 2.8% | raw_json |
-| DelayLoopMessage | string | 2.6% | raw_json |
-| WorksInCombat | boolean | 2.4% | raw_json |
-| AbilityGroupName | string | 2.4% | raw_json |
-| DelayLoopIsAbortedIfAttacked | boolean | 2.2% | raw_json |
-| Rank | string | 2.2% | raw_json |
-| EffectKeywordsIndicatingEnabled | array\<string\> | 2% | raw_json |
+| SpecialCasterRequirements | array\<object\>, object | 8.4% | raw_json |
+| SelfParticle | string | 8.0% | raw_json |
+| CanBeOnSidebar | boolean | 8.6% | raw_json |
+| SpecialCasterRequirementsErrorMessage | string | 6.1% | raw_json |
+| CombatRefreshBaseAmount | integer | 6.3% | raw_json |
+| SelfPreParticle | string | 5.7% | raw_json |
+| CanSuppressMonsterShout | boolean | 5.0% | raw_json |
+| AmmoStickChance | integer, number | 4.7% | raw_json |
+| InternalAbility | boolean | 4.1% | raw_json |
+| AbilityGroup | string | 3.8% | raw_json |
+| PetTypeTagReq | string | 3.6% | raw_json |
+| PetTypeTagReqMax | integer | 3.6% | raw_json |
+| DelayLoopTime | integer | 2.7% | raw_json |
+| DelayLoopMessage | string | 2.5% | raw_json |
+| WorksInCombat | boolean | 2.7% | raw_json |
+| AbilityGroupName | string | 2.6% | raw_json |
+| DelayLoopIsAbortedIfAttacked | boolean | 2.1% | raw_json |
+| Rank | string | 2.1% | raw_json |
+| EffectKeywordsIndicatingEnabled | array\<string\> | 2.1% | raw_json |
 | AmmoConsumeChance | integer, number | 1.6% | raw_json |
 | AttributesThatDeltaDelayLoopTime | array\<string\> | 1.4% | raw_json |
 | ExtraKeywordsForTooltips | array\<string\> | 1.3% | raw_json |
-| WorksWhileStunned | boolean | 1.1% | raw_json |
-| AttributesThatDeltaWorksWhileStunned | array\<string\> | 1.1% | raw_json |
-| IgnoreEffectErrors | boolean | 1% | raw_json |
-| AttributesThatDeltaCritChance | array\<string\> | 0.9% | raw_json |
+| WorksWhileStunned | boolean | 1.0% | raw_json |
+| AttributesThatDeltaWorksWhileStunned | array\<string\> | 6.7% | raw_json |
+| IgnoreEffectErrors | boolean | 1.0% | raw_json |
+| AttributesThatDeltaCritChance | array\<string\> | 1.7% | raw_json |
 | AttributeThatPreventsDelayLoopAbortOnAttacked | string | 0.7% | raw_json |
-| IsCosmeticPet | boolean | 0.7% | raw_json |
+| IsCosmeticPet | boolean | 1.1% | raw_json |
 | DelayLoopIsOnlyUsedInCombat | boolean | 0.7% | raw_json |
-| UseAbilitiesWithoutEnemyTarget (via AI) | boolean | 0.7% | raw_json |
 | SpecialTargetingTypeReq | integer | 0.5% | raw_json |
 | AoEIsCenteredOnCaster | boolean | 0.5% | raw_json |
 | AttributesThatModAmmoConsumeChance | array\<string\> | 0.4% | raw_json |
-| IsTimerResetWhenDisabling | boolean | 0.3% | raw_json |
-| CanTargetUntargetableEnemies | boolean | 0.2% | raw_json |
-| WorksWhileMounted | boolean | 0.2% | raw_json |
+| IsTimerResetWhenDisabling | boolean | 0.4% | raw_json |
+| CanTargetUntargetableEnemies | boolean | 0.1% | raw_json |
+| WorksWhileMounted | boolean | 0.3% | raw_json |
 | InventoryKeywordReqs | array\<string\> | 0.2% | raw_json |
 | InventoryKeywordReqErrorMessage | string | 0.2% | raw_json |
 | TargetEffectKeywordReq | string | 0.2% | raw_json |
 | Costs | array\<object\> | 0.1% | raw_json |
 | EffectKeywordReqs | array\<string\> | 0.1% | raw_json |
 | EffectKeywordReqErrorMessage | string | 0.1% | raw_json |
-| TargetTypeTagReq | string | <0.1% | raw_json |
+| TargetTypeTagReq | string | 0.0% | raw_json |
+| AttributesThatDeltaWorksUnderwater | array\<string\> | 11.2% | no |
+| ResetTimeIsOnlineOnly | boolean | 0.3% | no |
+| SummonName | string | 1.1% | no |
 
 ### items.json
 
-- **Entries:** 10,714 | **Key format:** ID (`Item_1234`) | **Total fields:** 45
+- **Entries:** 11,600 | **Key format:** ID (`Item_1234`) | **Total fields:** 48
 - **Parser:** [`items.rs`](../../src-tauri/src/game_data/items.rs) | **DB table:** `items`
 
 | Field | Type | Coverage | Typed? |
@@ -236,87 +237,91 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | IconId | integer | 100% | yes |
 | Value | integer, number | 100% | yes |
 | MaxStackSize | integer | 100% | yes |
-| Keywords | array\<string\> | 99.9% | yes |
+| Keywords | array\<string\> | 99.8% | yes |
 | InternalName | string | 100% | yes |
-| EffectDescs | array\<string\> | 40.4% | yes |
-| FoodDesc | string | 5.4% | yes |
-| EquipSlot | string | 27.6% | yes |
-| NumUses | integer | 66.9% | yes |
-| SkillReqs | object | 54.9% | yes |
-| Behaviors | array\<object\> | 75.1% | yes |
-| BestowRecipes | array\<string\> | 6.4% | yes |
-| BestowAbility | string | 5% | yes |
-| BestowQuest | string | 12.4% | yes |
-| BestowTitle | integer | 5.2% | yes |
-| CraftPoints | integer | 23.1% | yes |
-| CraftingTargetLevel | integer | 23% | yes |
-| TSysProfile | string | 23% | yes |
-| DroppedAppearance | string | 37.5% | raw_json |
-| EquipAppearance | string | 21.5% | raw_json |
-| EquipAppearance2 | string | 13.5% | raw_json |
-| StockDye | string | 13.9% | raw_json |
-| IsSkillReqsDefaults | boolean | 12.7% | raw_json |
-| Lint_VendorNpc | string | 12.1% | raw_json |
+| EffectDescs | array\<string\> | 40.1% | yes |
+| FoodDesc | string | 6.1% | yes |
+| EquipSlot | string | 27.0% | yes |
+| NumUses | integer | 66.5% | yes |
+| SkillReqs | object | 54.5% | yes |
+| Behaviors | array\<object\> | 74.6% | yes |
+| BestowRecipes | array\<string\> | 6.9% | yes |
+| BestowAbility | string | 4.8% | yes |
+| BestowQuest | string | 11.6% | yes |
+| BestowTitle | integer | 4.9% | yes |
+| CraftPoints | integer | 22.7% | yes |
+| CraftingTargetLevel | integer | 22.7% | yes |
+| TSysProfile | string | 22.7% | yes |
+| DroppedAppearance | string | 36.7% | raw_json |
+| EquipAppearance | string | 21.0% | raw_json |
+| EquipAppearance2 | string | 12.7% | raw_json |
+| StockDye | string | 13.1% | raw_json |
+| IsSkillReqsDefaults | boolean | 12.9% | raw_json |
+| Lint_VendorNpc | string | 11.4% | raw_json |
 | AllowPrefix | boolean | 10.8% | raw_json |
-| IsCrafted | boolean | 10.2% | raw_json |
-| AllowSuffix | boolean | 4.4% | raw_json |
-| MaxCarryable | integer | 2.9% | raw_json |
+| IsCrafted | boolean | 10.0% | raw_json |
+| AllowSuffix | boolean | 4.2% | raw_json |
+| MaxCarryable | integer | 3.0% | raw_json |
 | RequiredAppearance | string | 2.4% | raw_json |
-| MacGuffinQuestName | string | 2.1% | raw_json |
-| DynamicCraftingSummary | string | 1.8% | raw_json |
-| MaxOnVendor | integer | 1% | raw_json |
+| MacGuffinQuestName | string | 2.3% | raw_json |
+| DynamicCraftingSummary | string | 1.7% | raw_json |
+| MaxOnVendor | integer | 1.0% | raw_json |
 | DyeColor | string | 0.9% | raw_json |
-| AllowInstallInGuildHalls | boolean | 0.6% | raw_json |
-| AllowInstallInHomes | boolean | 0.6% | raw_json |
+| AllowInstallInGuildHalls | boolean | 0.7% | raw_json |
+| AllowInstallInHomes | boolean | 0.7% | raw_json |
 | MountedAppearance | string | 0.6% | raw_json |
 | AttuneOnPickup | boolean | 0.5% | raw_json |
 | DestroyWhenUsedUp | boolean | 0.4% | raw_json |
 | DroppedAppearanceLookup | string | 0.4% | raw_json |
 | BestowLoreBook | integer | 0.2% | raw_json |
 | IgnoreAlreadyKnownBestowals | boolean | 0.1% | raw_json |
-| IsTemporary | boolean | <0.1% | raw_json |
-| SelfDestructDuration_Hours | integer | <0.1% | raw_json |
+| IsTemporary | boolean | 0.0% | raw_json |
+| SelfDestructDuration_Hours | integer | 0.1% | raw_json |
+| ColorName | string | 0.9% | no |
+| Version | integer | 0.6% | no |
+| VersionMismatchBehaviors | array\<string\> | 0.6% | no |
 
 ### skills.json
 
-- **Entries:** 182 | **Key format:** String (skill name) | **Total fields:** 29
+- **Entries:** 189 | **Key format:** String (skill name) | **Total fields:** 30
 - **Parser:** [`skills.rs`](../../src-tauri/src/game_data/skills.rs) | **DB table:** `skills`
 
 | Field | Type | Coverage | Typed? |
 |-------|------|----------|--------|
 | Id | integer | 100% | yes |
-| Name | string | 78% | yes |
+| Name | string | 78.3% | yes |
 | Description | string | 100% | yes |
-| IconId | integer | 100% | yes (via Id lookup) |
 | XpTable | string | 100% | yes |
-| Keywords | array\<string\> | varies | yes |
 | Combat | boolean | 100% | yes |
 | MaxBonusLevels | integer | 100% | yes |
-| Parents | array\<string\> | 63.2% | yes |
-| AdvancementTable | string | varies | yes |
+| Parents | array\<string\> | 64.6% | yes |
 | GuestLevelCap | integer | 100% | yes |
-| HideWhenZero | boolean | 4.4% | yes |
-| AdvancementHints | object | 51.1% | yes |
+| HideWhenZero | boolean | 4.2% | yes |
+| AdvancementHints | object | 52.9% | yes |
 | Rewards | object | 100% | yes |
-| Reports | object | 5.5% | yes |
-| ActiveAdvancementTable | string | 16.5% | raw_json |
-| PassiveAdvancementTable | string | 18.7% | raw_json |
-| IsFakeCombatSkill | boolean | 7.1% | raw_json |
-| AuxCombat | boolean | 6.6% | raw_json |
-| AssociatedItemKeywords | array\<string\> | 7.7% | raw_json |
-| AssociatedAppearances | array\<string\> | 4.4% | raw_json |
-| RecipeIngredientKeywords | array\<string\> | 3.3% | raw_json |
-| IsUmbrellaSkill | boolean | 2.7% | raw_json |
-| XpEarnedAttributes | array\<string\> | 23.1% | raw_json |
-| ProdigyEnabledInteractionFlag | string | 19.2% | raw_json |
-| TSysCompatibleCombatSkills | array\<string\> | 17% | raw_json |
-| InteractionFlagLevelCaps | object | 51.1% | raw_json |
+| Reports | object | 5.3% | yes |
+| ActiveAdvancementTable | string | 15.9% | raw_json |
+| PassiveAdvancementTable | string | 19.6% | raw_json |
+| IsFakeCombatSkill | boolean | 9.5% | raw_json |
+| AuxCombat | boolean | 9.0% | raw_json |
+| AssociatedItemKeywords | array\<string\> | 7.4% | raw_json |
+| AssociatedAppearances | array\<string\> | 4.2% | raw_json |
+| RecipeIngredientKeywords | array\<string\> | 3.2% | raw_json |
+| IsUmbrellaSkill | boolean | 3.2% | raw_json |
+| XpEarnedAttributes | array\<string\> | 22.2% | raw_json |
+| ProdigyEnabledInteractionFlag | string | 19.0% | raw_json |
+| TSysCompatibleCombatSkills | array\<string\> | 16.4% | raw_json |
+| InteractionFlagLevelCaps | object | 52.9% | raw_json |
 | SkillLevelDisparityApplies | boolean | 0.5% | raw_json |
 | DisallowedItemKeywords | array\<string\> | 1.1% | raw_json |
+| DisallowedAppearances | array\<string\> | 0.5% | no |
+| ProdigyXpPerLevel | integer | 0.5% | no |
+| SkipBonusLevelsIfSkillUnlearned | boolean | 0.5% | no |
+| _RecipeIngredientKeywords | array\<string\> | 1.1% | no |
 
 ### recipes.json
 
-- **Entries:** 4,424 | **Key format:** ID (`Recipe_1234`) | **Total fields:** 42
+- **Entries:** 5,152 | **Key format:** ID (`Recipe_1234`) | **Total fields:** 44
 - **Parser:** [`recipes.rs`](../../src-tauri/src/game_data/recipes.rs) | **DB table:** `recipes`
 
 | Field | Type | Coverage | Typed? |
@@ -329,44 +334,46 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | SkillLevelReq | integer | 100% | yes |
 | Ingredients | array\<object\> | 100% | yes (parsed) |
 | ResultItems | array\<object\> | 100% | yes (parsed) |
-| ProtoResultItems | array\<object\> | 41.8% | yes (parsed) |
-| Keywords | array\<string\> | 68.6% | yes |
+| ProtoResultItems | array\<object\> | 38.4% | yes (parsed) |
+| Keywords | array\<string\> | 71.6% | yes |
 | RewardSkill | string | 100% | yes |
 | RewardSkillXp | integer | 100% | yes |
 | RewardSkillXpFirstTime | integer | 100% | yes |
-| PrereqRecipe | string | 45.3% | yes |
-| ResultEffects | array\<string\> | 59.1% | yes |
-| UsageDelay | integer, number | 65.9% | yes |
-| RewardSkillXpDropOffLevel | integer | 84.1% | yes |
-| SortSkill | string | 8.1% | yes |
-| ActionLabel | string | 60.9% | yes |
-| SharesNameWithItemId | integer | varies | yes |
-| UsageDelayMessage | string | 65.9% | raw_json |
-| UsageAnimation | string | 66.1% | raw_json |
-| UsageAnimationEnd | string | 45.3% | raw_json |
-| RewardSkillXpDropOffPct | number | 84.1% | raw_json |
-| RewardSkillXpDropOffRate | integer | 84.1% | raw_json |
-| LoopParticle | string | 6.1% | raw_json |
-| Particle | string | 5.9% | raw_json |
-| ItemMenuLabel | string | 4.6% | raw_json |
-| ItemMenuKeywordReq | string | 4.1% | raw_json |
-| IsItemMenuKeywordReqSufficient | boolean | 2.6% | raw_json |
-| MaxUses | integer | 2.1% | raw_json |
-| OtherRequirements | array\<object\>, object | 1.7% | raw_json |
-| DyeColor | string | 1.7% | raw_json |
-| Costs | array\<object\> | 1.2% | raw_json |
-| ItemMenuCategory | string | 1.2% | raw_json |
-| ItemMenuCategoryLevel | integer | 1.2% | raw_json |
-| ResetTimeInSeconds | integer | 1.2% | raw_json |
-| SharesResetTimerWith | string | 0.5% | raw_json |
-| ValidationIngredientKeywords | array\<string\> | 0.5% | raw_json |
+| PrereqRecipe | string | 41.6% | yes |
+| ResultEffects | array\<string\> | 59.3% | yes |
+| UsageDelay | integer, number | 61.4% | yes |
+| RewardSkillXpDropOffLevel | integer | 81.3% | yes |
+| SortSkill | string | 8.7% | yes |
+| ActionLabel | string | 55.6% | yes |
+| UsageDelayMessage | string | 61.4% | raw_json |
+| UsageAnimation | string | 61.6% | raw_json |
+| UsageAnimationEnd | string | 42.0% | raw_json |
+| RewardSkillXpDropOffPct | number | 81.3% | raw_json |
+| RewardSkillXpDropOffRate | integer | 81.3% | raw_json |
+| LoopParticle | string | 5.2% | raw_json |
+| Particle | string | 5.0% | raw_json |
+| ItemMenuLabel | string | 4.0% | raw_json |
+| ItemMenuKeywordReq | string | 3.5% | raw_json |
+| IsItemMenuKeywordReqSufficient | boolean | 2.2% | raw_json |
+| MaxUses | integer | 1.8% | raw_json |
+| OtherRequirements | array\<object\>, object | 2.8% | raw_json |
+| DyeColor | string | 1.4% | raw_json |
+| Costs | array\<object\> | 8.6% | raw_json |
+| ItemMenuCategory | string | 1.0% | raw_json |
+| ItemMenuCategoryLevel | integer | 1.1% | raw_json |
+| ResetTimeInSeconds | integer | 1.0% | raw_json |
+| SharesResetTimerWith | string | 0.4% | raw_json |
+| ValidationIngredientKeywords | array\<string\> | 0.4% | raw_json |
 | RewardAllowBonusXp | boolean | 0.2% | raw_json |
 | NumResultItems | integer | 0.1% | raw_json |
-| RequiredAttributeNonZero | string | <0.1% | raw_json |
+| RequiredAttributeNonZero | string | 0.0% | raw_json |
+| ReqGender | string | 1.6% | no |
+| ResultEffectsThatCanFail | array\<string\> | 0.0% | no |
+| ResultName | string | 2.1% | no |
 
 ### npcs.json
 
-- **Entries:** 337 | **Key format:** String (NPC key) | **Total fields:** 8
+- **Entries:** 345 | **Key format:** String (NPC key) | **Total fields:** 8
 - **Parser:** [`npcs.rs`](../../src-tauri/src/game_data/npcs.rs) | **DB table:** `npcs`
 
 | Field | Type | Coverage | Typed? |
@@ -375,14 +382,14 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | Desc | string | 100% | yes |
 | AreaName | string | 100% | yes |
 | AreaFriendlyName | string | 100% | yes |
-| Services | array\<object\> | 87.5% | yes |
-| Preferences | array\<object\> | 69.1% | yes (parsed) |
-| Pos | string | 91.4% | yes |
-| ItemGifts | array\<string\> | 12.8% | yes |
+| Services | array\<object\> | 87.2% | yes |
+| Preferences | array\<object\> | 70.1% | yes (parsed) |
+| Pos | string | 91.3% | yes |
+| ItemGifts | array\<string\> | 13.9% | yes |
 
 ### effects.json
 
-- **Entries:** 23,056 | **Key format:** ID (`Effect_1234`) | **Total fields:** 11
+- **Entries:** 23,471 | **Key format:** ID (`Effect_1234`) | **Total fields:** 11
 - **Parser:** [`effects.rs`](../../src-tauri/src/game_data/effects.rs) | **DB table:** none (in-memory only)
 - **Status:** Raw pass-through (`raw: Value`)
 
@@ -392,17 +399,17 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | Desc | string | 100% |
 | IconId | integer | 100% |
 | DisplayMode | string | 100% |
-| Duration | integer, string | 99.6% |
+| Duration | integer, string | 99.5% |
 | Keywords | array\<string\> | 100% |
-| AbilityKeywords | array\<string\> | 81.3% |
-| StackingType | string | 7.2% |
-| StackingPriority | integer | 7.5% |
-| Particle | string | 4.8% |
+| AbilityKeywords | array\<string\> | 80.0% |
+| StackingType | string | 8.2% |
+| StackingPriority | integer | 8.5% |
+| Particle | string | 5.0% |
 | SpewText | string | 0.1% |
 
 ### xptables.json
 
-- **Entries:** 53 | **Key format:** ID (`Level_1`) | **Total fields:** 2
+- **Entries:** 58 | **Key format:** ID (`Level_1`) | **Total fields:** 2
 - **Parser:** [`xp_tables.rs`](../../src-tauri/src/game_data/xp_tables.rs) | **DB table:** `xp_tables`
 
 | Field | Type | Coverage | Typed? |
@@ -412,7 +419,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### tsysclientinfo.json
 
-- **Entries:** 1,946 | **Key format:** String | **Total fields:** 8
+- **Entries:** 1,952 | **Key format:** String | **Total fields:** 8
 - **Parser:** [`tsys.rs`](../../src-tauri/src/game_data/tsys.rs) | **DB table:** `tsys_client_info`
 
 | Field | Type | Coverage | Typed? |
@@ -423,8 +430,8 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 | Tiers | object | 100% | yes (`HashMap<String, TsysTierInfo>` with typed fields: effect_descs, min_level, max_level, min_rarity, skill_level_prereq) |
 | Suffix | string | 46.6% | yes |
 | Prefix | string | 16.4% | yes |
-| IsUnavailable | boolean | 1% | yes |
-| IsHiddenFromTransmutation | boolean | 0.6% | yes |
+| IsUnavailable | boolean | 1.1% | yes |
+| IsHiddenFromTransmutation | boolean | 0.8% | yes |
 
 ### tsysprofiles.json
 
@@ -434,7 +441,7 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### itemuses.json
 
-- **Entries:** 1,121 | **Key format:** String | **Total fields:** 1
+- **Entries:** 1,324 | **Key format:** String | **Total fields:** 1
 - **Parser:** [`item_uses.rs`](../../src-tauri/src/game_data/item_uses.rs) | **DB table:** `item_uses`
 
 | Field | Type | Coverage | Typed? |
@@ -454,13 +461,13 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### quests.json
 
-- **Entries:** 2,969 | **Key format:** String | **Total fields:** 45
+- **Entries:** 3,145 | **Key format:** String | **Total fields:** 45
 - **Parser:** [`quests.rs`](../../src-tauri/src/game_data/quests.rs) | **DB table:** `quests`
 - **Status:** Raw pass-through (`raw: Value`), persisted as `raw_data TEXT`
 
 ### attributes.json
 
-- **Entries:** 2,121 | **Key format:** String | **Total fields:** 7
+- **Entries:** 2,234 | **Key format:** String | **Total fields:** 7
 - **Parser:** [`attributes.rs`](../../src-tauri/src/game_data/attributes.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
@@ -468,41 +475,41 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 |-------|------|----------|
 | DisplayRule | string | 100% |
 | DisplayType | string | 100% |
-| Label | string | 90.2% |
-| IconIds | array\<integer\> | 87.6% |
-| DefaultValue | integer, number | 68.8% |
-| Tooltip | string | 2.1% |
+| Label | string | 90.0% |
+| IconIds | array\<integer\> | 87.5% |
+| DefaultValue | integer, number | 68.0% |
+| Tooltip | string | 2.3% |
 | IsHidden | boolean | 1.2% |
 
 ### storagevaults.json
 
-- **Entries:** 92 | **Key format:** String | **Total fields:** 15
+- **Entries:** 93 | **Key format:** String | **Total fields:** 16
 - **Parser:** [`storage_vaults.rs`](../../src-tauri/src/game_data/storage_vaults.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
 ### playertitles.json
 
-- **Entries:** 677 | **Key format:** ID (`Title_1234`) | **Total fields:** 5
+- **Entries:** 718 | **Key format:** ID (`Title_1234`) | **Total fields:** 5
 - **Parser:** [`player_titles.rs`](../../src-tauri/src/game_data/player_titles.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
 | Field | Type | Coverage |
 |-------|------|----------|
 | Title | string | 100% |
-| Tooltip | string | 99% |
-| Keywords | array\<string\> | 83.5% |
-| AccountWide | boolean | 5.3% |
-| SoulWide | boolean | 5% |
+| Tooltip | string | 99.0% |
+| Keywords | array\<string\> | 79.8% |
+| AccountWide | boolean | 6.5% |
+| SoulWide | boolean | 6.1% |
 
 ### ai.json
 
-- **Entries:** 441 | **Key format:** String | **Total fields:** 12
+- **Entries:** 466 | **Key format:** String | **Total fields:** 14
 - **Parser:** [`ai.rs`](../../src-tauri/src/game_data/ai.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
 ### advancementtables.json
 
-- **Entries:** 440 | **Key format:** String | **Total fields:** 250 (Level_01 through Level_250)
+- **Entries:** 592 | **Key format:** String | **Total fields:** 251 (Level_01 through Level_250 + Keywords)
 - **Parser:** [`advancement_tables.rs`](../../src-tauri/src/game_data/advancement_tables.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through
 
@@ -528,6 +535,6 @@ Complete field inventory for all 27 CDN JSON files. Coverage indicates what perc
 
 ### landmarks.json
 
-- **Entries:** 36 | **Structure:** map of arrays
+- **Entries:** 37 | **Structure:** map of arrays
 - **Parser:** [`landmarks.rs`](../../src-tauri/src/game_data/landmarks.rs)
 - **DB table:** none (in-memory only) | **Status:** Raw pass-through

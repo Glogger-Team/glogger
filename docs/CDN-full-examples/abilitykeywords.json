@@ -270,6 +270,17 @@
 		]
 	},
 	{
+		"AttributesThatDeltaDamage": [
+			"BOOST_ABILITY_BOMB"
+		],
+		"AttributesThatModDamage": [
+			"MOD_ABILITY_BOMB"
+		],
+		"MustHaveAbilityKeywords": [
+			"Bomb"
+		]
+	},
+	{
 		"MustHaveAbilityKeywords": [
 			"Projectile",
 			"Attack"

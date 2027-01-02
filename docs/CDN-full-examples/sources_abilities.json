@@ -1883,6 +1883,14 @@
 			}
 		]
 	},
+	"ability_1314": {
+		"entries": [
+			{
+				"npc": "NPC_JustinSmoot",
+				"type": "Training"
+			}
+		]
+	},
 	"ability_1316": {
 		"entries": [
 			{
@@ -4780,6 +4788,46 @@
 			}
 		]
 	},
+	"ability_1921": {
+		"entries": [
+			{
+				"skill": "SituationalAwareness",
+				"type": "Skill"
+			}
+		]
+	},
+	"ability_1922": {
+		"entries": [
+			{
+				"skill": "SituationalAwareness",
+				"type": "Skill"
+			}
+		]
+	},
+	"ability_1923": {
+		"entries": [
+			{
+				"skill": "SituationalAwareness",
+				"type": "Skill"
+			}
+		]
+	},
+	"ability_1924": {
+		"entries": [
+			{
+				"npc": "NPC_Pegast",
+				"type": "Training"
+			}
+		]
+	},
+	"ability_1925": {
+		"entries": [
+			{
+				"npc": "NPC_SirBrooker",
+				"type": "Training"
+			}
+		]
+	},
 	"ability_1951": {
 		"entries": [
 			{
@@ -4853,6 +4901,46 @@
 			{
 				"npc": "NPC_Landri",
 				"type": "Training"
+			}
+		]
+	},
+	"ability_1959": {
+		"entries": [
+			{
+				"itemTypeId": 3589,
+				"type": "Item"
+			}
+		]
+	},
+	"ability_1960": {
+		"entries": [
+			{
+				"itemTypeId": 3590,
+				"type": "Item"
+			}
+		]
+	},
+	"ability_1961": {
+		"entries": [
+			{
+				"itemTypeId": 3591,
+				"type": "Item"
+			}
+		]
+	},
+	"ability_1962": {
+		"entries": [
+			{
+				"itemTypeId": 3592,
+				"type": "Item"
+			}
+		]
+	},
+	"ability_1963": {
+		"entries": [
+			{
+				"itemTypeId": 3593,
+				"type": "Item"
 			}
 		]
 	},
@@ -10355,6 +10443,9 @@
 	"ability_3159": {
 		"entries": [ ]
 	},
+	"ability_3160": {
+		"entries": [ ]
+	},
 	"ability_3161": {
 		"entries": [ ]
 	},
@@ -10380,6 +10471,9 @@
 		"entries": [ ]
 	},
 	"ability_3169": {
+		"entries": [ ]
+	},
+	"ability_3179": {
 		"entries": [ ]
 	},
 	"ability_3181": {
@@ -10429,6 +10523,18 @@
 				"type": "NpcGift"
 			}
 		]
+	},
+	"ability_3188": {
+		"entries": [ ]
+	},
+	"ability_3190": {
+		"entries": [ ]
+	},
+	"ability_3191": {
+		"entries": [ ]
+	},
+	"ability_3192": {
+		"entries": [ ]
 	},
 	"ability_3201": {
 		"entries": [
@@ -10896,6 +11002,48 @@
 				"type": "Skill"
 			}
 		]
+	},
+	"ability_3311": {
+		"entries": [
+			{
+				"npc": "NPC_Hairdresser",
+				"type": "Training"
+			}
+		]
+	},
+	"ability_3312": {
+		"entries": [
+			{
+				"npc": "NPC_Hairdresser",
+				"type": "Training"
+			}
+		]
+	},
+	"ability_3313": {
+		"entries": [
+			{
+				"npc": "NPC_Hairdresser",
+				"type": "Training"
+			}
+		]
+	},
+	"ability_3321": {
+		"entries": [ ]
+	},
+	"ability_3322": {
+		"entries": [ ]
+	},
+	"ability_3323": {
+		"entries": [ ]
+	},
+	"ability_3324": {
+		"entries": [ ]
+	},
+	"ability_3325": {
+		"entries": [ ]
+	},
+	"ability_3326": {
+		"entries": [ ]
 	},
 	"ability_3363": {
 		"entries": [ ]
@@ -11611,6 +11759,30 @@
 	},
 	"ability_3785": {
 		"entries": [ ]
+	},
+	"ability_3791": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Training"
+			}
+		]
+	},
+	"ability_3792": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Training"
+			}
+		]
+	},
+	"ability_3793": {
+		"entries": [
+			{
+				"itemTypeId": 2571,
+				"type": "Item"
+			}
+		]
 	},
 	"ability_3801": {
 		"entries": [
@@ -14535,6 +14707,10 @@
 	"ability_4491": {
 		"entries": [
 			{
+				"itemTypeId": 31332,
+				"type": "Item"
+			},
+			{
 				"npc": "NPC_DukeOfFlapbule",
 				"type": "Training"
 			}
@@ -14835,6 +15011,10 @@
 	"ability_4538": {
 		"entries": [
 			{
+				"itemTypeId": 31333,
+				"type": "Item"
+			},
+			{
 				"npc": "NPC_DukeOfFlapbule",
 				"type": "Training"
 			}
@@ -14842,6 +15022,10 @@
 	},
 	"ability_4539": {
 		"entries": [
+			{
+				"itemTypeId": 31334,
+				"type": "Item"
+			},
 			{
 				"npc": "NPC_DukeOfFlapbule",
 				"type": "Training"
@@ -14959,6 +15143,10 @@
 	"ability_4553": {
 		"entries": [
 			{
+				"itemTypeId": 31330,
+				"type": "Item"
+			},
+			{
 				"npc": "NPC_DukeOfFlapbule",
 				"type": "Training"
 			}
@@ -14966,6 +15154,10 @@
 	},
 	"ability_4554": {
 		"entries": [
+			{
+				"itemTypeId": 31331,
+				"type": "Item"
+			},
 			{
 				"npc": "NPC_DukeOfFlapbule",
 				"type": "Training"
@@ -15393,6 +15585,38 @@
 	},
 	"ability_4786": {
 		"entries": [ ]
+	},
+	"ability_4789": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Training"
+			}
+		]
+	},
+	"ability_4790": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Training"
+			}
+		]
+	},
+	"ability_4791": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Training"
+			}
+		]
+	},
+	"ability_4792": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Training"
+			}
+		]
 	},
 	"ability_4800": {
 		"entries": [
@@ -17453,7 +17677,7 @@
 	"ability_5207": {
 		"entries": [
 			{
-				"npc": "NPC_CynthiaRolfe",
+				"npc": "NPC_Parella",
 				"type": "Training"
 			}
 		]
@@ -19268,7 +19492,12 @@
 		]
 	},
 	"ability_5625": {
-		"entries": [ ]
+		"entries": [
+			{
+				"skill": "IceMagic",
+				"type": "Skill"
+			}
+		]
 	},
 	"ability_5626": {
 		"entries": [ ]
@@ -19341,7 +19570,12 @@
 		]
 	},
 	"ability_5639": {
-		"entries": [ ]
+		"entries": [
+			{
+				"skill": "IceMagic",
+				"type": "Skill"
+			}
+		]
 	},
 	"ability_5640": {
 		"entries": [ ]
@@ -19492,7 +19726,12 @@
 		]
 	},
 	"ability_5668": {
-		"entries": [ ]
+		"entries": [
+			{
+				"skill": "IceMagic",
+				"type": "Skill"
+			}
+		]
 	},
 	"ability_5669": {
 		"entries": [ ]
@@ -19643,7 +19882,12 @@
 		]
 	},
 	"ability_5699": {
-		"entries": [ ]
+		"entries": [
+			{
+				"skill": "IceMagic",
+				"type": "Skill"
+			}
+		]
 	},
 	"ability_5700": {
 		"entries": [ ]
@@ -19716,7 +19960,12 @@
 		]
 	},
 	"ability_5719": {
-		"entries": [ ]
+		"entries": [
+			{
+				"skill": "IceMagic",
+				"type": "Skill"
+			}
+		]
 	},
 	"ability_5720": {
 		"entries": [ ]
@@ -19797,7 +20046,12 @@
 		]
 	},
 	"ability_5735": {
-		"entries": [ ]
+		"entries": [
+			{
+				"skill": "IceMagic",
+				"type": "Skill"
+			}
+		]
 	},
 	"ability_5736": {
 		"entries": [ ]
@@ -22847,6 +23101,62 @@
 			}
 		]
 	},
+	"ability_6561": {
+		"entries": [
+			{
+				"skill": "Swimming",
+				"type": "Skill"
+			}
+		]
+	},
+	"ability_6562": {
+		"entries": [
+			{
+				"skill": "Swimming",
+				"type": "Skill"
+			}
+		]
+	},
+	"ability_6563": {
+		"entries": [
+			{
+				"skill": "Swimming",
+				"type": "Skill"
+			}
+		]
+	},
+	"ability_6564": {
+		"entries": [
+			{
+				"skill": "Swimming",
+				"type": "Skill"
+			}
+		]
+	},
+	"ability_6565": {
+		"entries": [
+			{
+				"skill": "Swimming",
+				"type": "Skill"
+			}
+		]
+	},
+	"ability_6566": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Training"
+			}
+		]
+	},
+	"ability_6567": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Training"
+			}
+		]
+	},
 	"ability_6601": {
 		"entries": [
 			{
@@ -25223,6 +25533,22 @@
 			}
 		]
 	},
+	"ability_7371": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Training"
+			}
+		]
+	},
+	"ability_7372": {
+		"entries": [
+			{
+				"npc": "NPC_Solata",
+				"type": "Training"
+			}
+		]
+	},
 	"ability_7401": {
 		"entries": [
 			{
@@ -25306,7 +25632,7 @@
 	"ability_7411": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25314,7 +25640,7 @@
 	"ability_7412": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25402,7 +25728,7 @@
 	"ability_7426": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25410,7 +25736,7 @@
 	"ability_7427": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25490,7 +25816,7 @@
 	"ability_7440": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25498,7 +25824,7 @@
 	"ability_7441": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25578,7 +25904,7 @@
 	"ability_7455": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25586,7 +25912,7 @@
 	"ability_7456": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25666,7 +25992,7 @@
 	"ability_7470": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25674,7 +26000,7 @@
 	"ability_7471": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25754,7 +26080,7 @@
 	"ability_7485": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25762,7 +26088,7 @@
 	"ability_7486": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25770,7 +26096,7 @@
 	"ability_7487": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25834,7 +26160,7 @@
 	"ability_7498": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25842,7 +26168,7 @@
 	"ability_7499": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25930,7 +26256,7 @@
 	"ability_7516": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -25938,7 +26264,7 @@
 	"ability_7517": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -26010,7 +26336,7 @@
 	"ability_7529": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -26018,7 +26344,7 @@
 	"ability_7530": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -26066,7 +26392,7 @@
 	"ability_7541": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			},
 			{
@@ -26078,7 +26404,7 @@
 	"ability_7542": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -26158,7 +26484,7 @@
 	"ability_7567": {
 		"entries": [
 			{
-				"npc": "NPC_DukeOfFlapbule",
+				"npc": "NPC_SmokeTail",
 				"type": "Training"
 			}
 		]
@@ -30965,6 +31291,22 @@
 			}
 		]
 	},
+	"ability_9333": {
+		"entries": [
+			{
+				"itemTypeId": 31544,
+				"type": "Item"
+			}
+		]
+	},
+	"ability_9334": {
+		"entries": [
+			{
+				"itemTypeId": 31545,
+				"type": "Item"
+			}
+		]
+	},
 	"ability_9351": {
 		"entries": [
 			{
@@ -31138,6 +31480,9 @@
 	"ability_9388": {
 		"entries": [ ]
 	},
+	"ability_9389": {
+		"entries": [ ]
+	},
 	"ability_9390": {
 		"entries": [ ]
 	},
@@ -31145,6 +31490,9 @@
 		"entries": [ ]
 	},
 	"ability_9392": {
+		"entries": [ ]
+	},
+	"ability_9394": {
 		"entries": [ ]
 	},
 	"ability_9395": {
@@ -31179,8 +31527,58 @@
 			}
 		]
 	},
+	"ability_9404": {
+		"entries": [
+			{
+				"npc": "NPC_RiShinSpirit",
+				"type": "NpcGift"
+			},
+			{
+				"npc": "NPC_RiShinSpirit",
+				"type": "Training"
+			}
+		]
+	},
 	"ability_9406": {
 		"entries": [ ]
+	},
+	"ability_9407": {
+		"entries": [ ]
+	},
+	"ability_9408": {
+		"entries": [ ]
+	},
+	"ability_9410": {
+		"entries": [ ]
+	},
+	"ability_9411": {
+		"entries": [ ]
+	},
+	"ability_9415": {
+		"entries": [ ]
+	},
+	"ability_9422": {
+		"entries": [ ]
+	},
+	"ability_9423": {
+		"entries": [ ]
+	},
+	"ability_9424": {
+		"entries": [ ]
+	},
+	"ability_9425": {
+		"entries": [ ]
+	},
+	"ability_9426": {
+		"entries": [ ]
+	},
+	"ability_9429": {
+		"entries": [
+			{
+				"itemTypeId": 31589,
+				"type": "Item"
+			}
+		]
 	},
 	"ability_9481": {
 		"entries": [
@@ -31217,5 +31615,8 @@
 				"type": "Quest"
 			}
 		]
+	},
+	"ability_9488": {
+		"entries": [ ]
 	}
 }

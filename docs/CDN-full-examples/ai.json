@@ -1417,6 +1417,48 @@
 		"Flying": true,
 		"Strategy": "Melee"
 	},
+	"BossGhostFire": {
+		"Abilities": {
+			"GhostlyBossBurstFire": { },
+			"GhostlyBossPunchA": { },
+			"GhostlyBossPunchB": { },
+			"SpecialBuffElementalResistance": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			}
+		},
+		"Comment": "Nigh-Invulnerable Until Stunned",
+		"Flying": true,
+		"Strategy": "Melee"
+	},
+	"BossGhostNature": {
+		"Abilities": {
+			"GhostlyBossBurstNature": { },
+			"GhostlyBossPunchA": { },
+			"GhostlyBossPunchB": { },
+			"SpecialBuffUnstoppable": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			}
+		},
+		"Comment": "Nigh-Invulnerable Until Stunned",
+		"Flying": true,
+		"Strategy": "Melee"
+	},
+	"BossGhostSirGregory": {
+		"Abilities": {
+			"GhostlyBossBurstNature": { },
+			"GhostlyBossPunchB": { },
+			"GhostlyCursePunchA": { },
+			"SpecialBuffIndirectProtection": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			}
+		},
+		"Comment": "Nigh-Invulnerable Until Stunned",
+		"Flying": true,
+		"Strategy": "Melee"
+	},
 	"Boss_BigGolem": {
 		"Abilities": {
 			"BigGolemFlingBoss": { },
@@ -1492,6 +1534,16 @@
 		},
 		"Strategy": "Melee"
 	},
+	"Boss_MoldSovereign": {
+		"Abilities": {
+			"Myconian_BossBash": {
+				"cue": "DontClose"
+			},
+			"Myconian_MoldSovereignCurse": { },
+			"Myconian_Shock": { }
+		},
+		"Strategy": "Ranged"
+	},
 	"Boss_RanalonDoctrineKeeper": {
 		"Abilities": {
 			"RanalonDoctrineKeeperBlind": { },
@@ -1526,6 +1578,24 @@
 		},
 		"Strategy": "Melee"
 	},
+	"Boss_SoddenWatcher": {
+		"Abilities": {
+			"SpecialBuffNextAttacks": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			},
+			"WatcherDefensiveBurstBoss": {
+				"cue": "DontClose"
+			},
+			"WatcherFrostballBoss": { },
+			"WatcherSlap": {
+				"cue": "DontClose"
+			}
+		},
+		"Comment": "Half-Invulnerable Until Psychoanalized",
+		"Flying": true,
+		"Swimming": true
+	},
 	"Boss_Tidal": {
 		"Abilities": {
 			"Myconian_BossBash": {
@@ -1534,7 +1604,7 @@
 			"Myconian_Shock": { },
 			"Myconian_TidalCurse": { }
 		},
-		"Strategy": "Melee"
+		"Strategy": "Ranged"
 	},
 	"Boss_Torrri": {
 		"Abilities": {
@@ -1696,6 +1766,18 @@
 		"Comment": "Destroyed By Knockback",
 		"MobilityType": "Turret"
 	},
+	"CaptainBloomstride": {
+		"Abilities": {
+			"FaeElectricCurse": { },
+			"FaeElectricZapA": { },
+			"FaeElectricZapB": { },
+			"SpecialBuffBodilyResistance": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			}
+		},
+		"Flying": true
+	},
 	"Cerberus": {
 		"Abilities": {
 			"CerberusBite": { },
@@ -1764,6 +1846,22 @@
 			}
 		},
 		"Strategy": "Ranged",
+		"Swimming": true
+	},
+	"ClawstriderShark": {
+		"Abilities": {
+			"SharkBite": { },
+			"SharkMegaBite": { },
+			"SharkOpener": {
+				"cue": "Opener"
+			},
+			"SpecialBuffNextAttacks": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			}
+		},
+		"Comment": "Auto-Heals Unless On Fire",
+		"Strategy": "Melee",
 		"Swimming": true
 	},
 	"Cockatrice": {
@@ -1981,6 +2079,18 @@
 		},
 		"Strategy": "Melee"
 	},
+	"DemonLaserScout": {
+		"Abilities": {
+			"AbyssalSnare": { },
+			"DemonVisorBeam": { },
+			"DemonVisorBeamRage": { },
+			"SpecialBuffUnstoppable": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			}
+		},
+		"Strategy": "Ranged"
+	},
 	"DemonOverseer": {
 		"Abilities": {
 			"DemonBolt": { },
@@ -2190,6 +2300,57 @@
 		},
 		"MobilityType": "Turret"
 	},
+	"DragonWormWater": {
+		"Abilities": {
+			"DragonWormBite": {
+				"cue": "DontClose"
+			},
+			"DragonWormEscape": {
+				"cue": "ServerRequested"
+			},
+			"DragonWormRage": {
+				"cue": "DontClose"
+			},
+			"DragonWormSmack": {
+				"cue": "DontClose"
+			},
+			"DragonWormSpitWaterBall": { },
+			"SpecialBuffNextAttacks": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			}
+		},
+		"MobilityType": "Turret"
+	},
+	"Drownworm": {
+		"Abilities": {
+			"DrownwormBite": { },
+			"DrownwormGrip": { },
+			"DrownwormPull": { },
+			"SpecialBuffWariness1": {
+				"cue": "SpecialBuff",
+				"cueVal": 3,
+				"maxLevel": 25
+			},
+			"SpecialBuffWariness2": {
+				"cue": "SpecialBuff",
+				"cueVal": 3,
+				"maxLevel": 50,
+				"minLevel": 26
+			},
+			"SpecialBuffWariness3": {
+				"cue": "SpecialBuff",
+				"cueVal": 3,
+				"maxLevel": 75,
+				"minLevel": 51
+			},
+			"SpecialBuffWariness4": {
+				"cue": "SpecialBuff",
+				"cueVal": 3,
+				"minLevel": 76
+			}
+		}
+	},
 	"DulaBeadle": {
 		"Abilities": {
 			"ArmShrivel": { },
@@ -2362,6 +2523,18 @@
 			}
 		},
 		"Strategy": "Melee"
+	},
+	"ElementalWater": {
+		"Abilities": {
+			"SoggySlam": { },
+			"SpecialBuffIndirectProtection": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			},
+			"WaterElementalDeluge": { }
+		},
+		"Strategy": "Melee",
+		"Swimming": true
 	},
 	"ElfAssaultDruid": {
 		"Abilities": {
@@ -3017,6 +3190,18 @@
 		"Strategy": "Melee",
 		"Swimming": true
 	},
+	"FungoidMeleeElite": {
+		"Abilities": {
+			"FungoidBash": { },
+			"FungoidRageBash2": { },
+			"SpecialBuffNextAttacks": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			}
+		},
+		"Strategy": "Melee",
+		"Swimming": true
+	},
 	"FungoidMeleeUnfunGuy": {
 		"Abilities": {
 			"FungoidBash": { },
@@ -3165,6 +3350,50 @@
 		"Flying": true,
 		"Strategy": "Melee"
 	},
+	"GiantCrab": {
+		"Abilities": {
+			"CrabClawA": { },
+			"CrabClawB": { },
+			"CrabRagePuff": { },
+			"SpecialBuffWariness1": {
+				"cue": "SpecialBuff",
+				"cueVal": 3,
+				"maxLevel": 25
+			},
+			"SpecialBuffWariness2": {
+				"cue": "SpecialBuff",
+				"cueVal": 3,
+				"maxLevel": 50,
+				"minLevel": 26
+			},
+			"SpecialBuffWariness3": {
+				"cue": "SpecialBuff",
+				"cueVal": 3,
+				"maxLevel": 75,
+				"minLevel": 51
+			},
+			"SpecialBuffWariness4": {
+				"cue": "SpecialBuff",
+				"cueVal": 3,
+				"minLevel": 76
+			}
+		},
+		"Strategy": "Melee",
+		"Swimming": true
+	},
+	"GiantCrabMan": {
+		"Abilities": {
+			"CrabmanClaw": { },
+			"CrabmanKick": { },
+			"CrabmanRage": { },
+			"SpecialBuffNextAttacks": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			}
+		},
+		"Strategy": "Melee",
+		"Swimming": true
+	},
 	"GiantLungs": {
 		"Abilities": {
 			"GiantLungsRageHeal": {
@@ -3300,6 +3529,20 @@
 		},
 		"Comment": "Nigh Invulnerable Until Knocked Back",
 		"Strategy": "Melee"
+	},
+	"Gloamroot": {
+		"Abilities": {
+			"GloamrootCloudSight": { },
+			"GloamrootDust": { },
+			"GloamrootYoink": {
+				"cue": "Perching"
+			},
+			"SpecialBuffRegeneration": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			}
+		},
+		"MobilityType": "Immobile"
 	},
 	"Gnasher": {
 		"Abilities": {
@@ -3887,6 +4130,7 @@
 				"cueVal": 3
 			}
 		},
+		"PursuitDistanceToTarget": 3,
 		"Strategy": "Melee",
 		"Swimming": true
 	},
@@ -3958,6 +4202,18 @@
 		},
 		"MinDelayBetweenAbilities": 1,
 		"Strategy": "Melee"
+	},
+	"HumanGuardBow": {
+		"Abilities": {
+			"HumanGuardBowShot": { },
+			"HumanGuardFireArrow": { },
+			"HumanGuardSnareArrow": { },
+			"SpecialBuffArmor": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			}
+		},
+		"Strategy": "Ranged"
 	},
 	"HumanGuardSword": {
 		"Abilities": {
@@ -4043,6 +4299,17 @@
 		},
 		"Strategy": "Melee"
 	},
+	"IceZombie_Specimen12": {
+		"Abilities": {
+			"SpecialBuffIndirectProtection": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			},
+			"ZombieBiteSpecimen12": { },
+			"ZombiePunch": { }
+		},
+		"Strategy": "Melee"
+	},
 	"IllusoryFox_Pet": {
 		"Abilities": {
 			"IllusoryFoxBite1": {
@@ -4083,6 +4350,18 @@
 			}
 		},
 		"Flying": true,
+		"Strategy": "Melee"
+	},
+	"InfectedSwarm": {
+		"Abilities": {
+			"SpecialBuffRegeneration": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			},
+			"SwarmBite": { },
+			"SwarmRageBite": { }
+		},
+		"Comment": "Vulnerable to Bursts",
 		"Strategy": "Melee"
 	},
 	"InjectorBug": {
@@ -4322,6 +4601,18 @@
 		},
 		"Strategy": "Melee"
 	},
+	"MentalistNecromancer_Threxil": {
+		"Abilities": {
+			"NecroDarknessWaveBoss": { },
+			"NecroPainBubble2": { },
+			"NecroSpark": { },
+			"SpecialBuffBodilyResistance": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			}
+		},
+		"Strategy": "Melee"
+	},
 	"Mindworm": {
 		"Abilities": {
 			"DragonWormBite": {
@@ -4347,6 +4638,15 @@
 	"Minigolem_Beginner": {
 		"Abilities": {
 			"MinigolemAoEHeal": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemAoEHeal10": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemAoEHeal11": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemAoEHeal12": {
 				"cue": "ServerRequested"
 			},
 			"MinigolemAoEHeal2": {
@@ -4376,6 +4676,15 @@
 			"MinigolemAoEPower": {
 				"cue": "ServerRequested"
 			},
+			"MinigolemAoEPower10": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemAoEPower11": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemAoEPower12": {
+				"cue": "ServerRequested"
+			},
 			"MinigolemAoEPower2": {
 				"cue": "ServerRequested"
 			},
@@ -4397,7 +4706,19 @@
 			"MinigolemAoEPower8": {
 				"cue": "ServerRequested"
 			},
+			"MinigolemAoEPower9": {
+				"cue": "ServerRequested"
+			},
 			"MinigolemBombToss": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemBombToss10": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemBombToss11": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemBombToss12": {
 				"cue": "ServerRequested"
 			},
 			"MinigolemBombToss2": {
@@ -4427,6 +4748,15 @@
 			"MinigolemDoomAdmixture": {
 				"cue": "ServerRequested"
 			},
+			"MinigolemDoomAdmixture10": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemDoomAdmixture11": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemDoomAdmixture12": {
+				"cue": "ServerRequested"
+			},
 			"MinigolemDoomAdmixture2": {
 				"cue": "ServerRequested"
 			},
@@ -4448,7 +4778,16 @@
 			"MinigolemDoomAdmixture8": {
 				"cue": "ServerRequested"
 			},
+			"MinigolemDoomAdmixture9": {
+				"cue": "ServerRequested"
+			},
 			"MinigolemFireBalm1": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemFireBalm10": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemFireBalm11": {
 				"cue": "ServerRequested"
 			},
 			"MinigolemFireBalm2": {
@@ -4472,6 +4811,9 @@
 			"MinigolemFireBalm8": {
 				"cue": "ServerRequested"
 			},
+			"MinigolemFireBalm9": {
+				"cue": "ServerRequested"
+			},
 			"MinigolemHasteConcoction1": {
 				"cue": "ServerRequested"
 			},
@@ -4484,7 +4826,19 @@
 			"MinigolemHasteConcoction4": {
 				"cue": "ServerRequested"
 			},
+			"MinigolemHasteConcoction5": {
+				"cue": "ServerRequested"
+			},
 			"MinigolemHeal": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemHeal10": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemHeal11": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemHeal12": {
 				"cue": "ServerRequested"
 			},
 			"MinigolemHeal2": {
@@ -4514,6 +4868,12 @@
 			"MinigolemPunch": {
 				"cue": "ServerRequested"
 			},
+			"MinigolemPunch10": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemPunch11": {
+				"cue": "ServerRequested"
+			},
 			"MinigolemPunch2": {
 				"cue": "ServerRequested"
 			},
@@ -4535,7 +4895,16 @@
 			"MinigolemPunch8": {
 				"cue": "ServerRequested"
 			},
+			"MinigolemPunch9": {
+				"cue": "ServerRequested"
+			},
 			"MinigolemRageAcidToss1": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemRageAcidToss10": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemRageAcidToss11": {
 				"cue": "ServerRequested"
 			},
 			"MinigolemRageAcidToss2": {
@@ -4559,7 +4928,16 @@
 			"MinigolemRageAcidToss8": {
 				"cue": "ServerRequested"
 			},
+			"MinigolemRageAcidToss9": {
+				"cue": "ServerRequested"
+			},
 			"MinigolemRageAoEHeal1": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemRageAoEHeal10": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemRageAoEHeal11": {
 				"cue": "ServerRequested"
 			},
 			"MinigolemRageAoEHeal2": {
@@ -4583,7 +4961,19 @@
 			"MinigolemRageAoEHeal8": {
 				"cue": "ServerRequested"
 			},
+			"MinigolemRageAoEHeal9": {
+				"cue": "ServerRequested"
+			},
 			"MinigolemSelfDestruct": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemSelfDestruct10": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemSelfDestruct11": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemSelfDestruct12": {
 				"cue": "ServerRequested"
 			},
 			"MinigolemSelfDestruct2": {
@@ -4613,6 +5003,12 @@
 			"MinigolemSelfSacrifice": {
 				"cue": "ServerRequested"
 			},
+			"MinigolemSelfSacrifice10": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemSelfSacrifice11": {
+				"cue": "ServerRequested"
+			},
 			"MinigolemSelfSacrifice2": {
 				"cue": "ServerRequested"
 			},
@@ -4632,6 +5028,9 @@
 				"cue": "ServerRequested"
 			},
 			"MinigolemSelfSacrifice8": {
+				"cue": "ServerRequested"
+			},
+			"MinigolemSelfSacrifice9": {
 				"cue": "ServerRequested"
 			}
 		},
@@ -5049,6 +5448,7 @@
 				"cueVal": 3
 			}
 		},
+		"Strategy": "Ranged",
 		"Swimming": true
 	},
 	"OrcElementalMage": {
@@ -6122,26 +6522,34 @@
 			"RatkinHammer": { },
 			"RatkinHammerStun": { },
 			"RatkinSteal1": {
-				"cue": "UseUntilFailure",
 				"favorite": true,
 				"maxLevel": 29,
-				"minLevel": 1
+				"minLevel": 1,
+				"requiredLogicStates": [
+					0
+				]
 			},
 			"RatkinSteal2": {
-				"cue": "UseUntilFailure",
 				"favorite": true,
 				"maxLevel": 59,
-				"minLevel": 30
+				"minLevel": 30,
+				"requiredLogicStates": [
+					0
+				]
 			},
 			"RatkinSteal3": {
-				"cue": "UseUntilFailure",
 				"favorite": true,
 				"maxLevel": 90,
-				"minLevel": 60
+				"minLevel": 60,
+				"requiredLogicStates": [
+					0
+				]
 			},
 			"RatkinSteal4": {
-				"cue": "UseUntilFailure",
-				"minLevel": 91
+				"minLevel": 91,
+				"requiredLogicStates": [
+					0
+				]
 			},
 			"SpecialBuffRegeneration": {
 				"cue": "SpecialBuff",
@@ -6246,6 +6654,7 @@
 				"cueVal": 3
 			}
 		},
+		"PursuitDistanceToTarget": 5,
 		"Strategy": "Melee"
 	},
 	"RhinoGuardian": {
@@ -6626,6 +7035,18 @@
 			"UndeadPhysicalShield": { },
 			"UndeadSword1": { },
 			"UndeadSword2": { }
+		},
+		"Strategy": "Melee"
+	},
+	"SkeletonTank_ThanicMasterComposite1": {
+		"Abilities": {
+			"SpecialBuffArmor": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			},
+			"UndeadPhysicalShield": { },
+			"UndeadSword1Thanic": { },
+			"UndeadSword2Thanic": { }
 		},
 		"Strategy": "Melee"
 	},
@@ -7110,10 +7531,26 @@
 	},
 	"TheEternalTrifle": {
 		"Abilities": {
+			"EternalTrifleCurse": { },
 			"SlimeKick": { },
 			"SlimeKickB": { },
-			"SlimeShower": { }
+			"SlimeSuperSpit": {
+				"cue": "Perching"
+			}
 		},
+		"Strategy": "Melee",
+		"Swimming": true
+	},
+	"Tidebarb": {
+		"Abilities": {
+			"SpecialBuffNextAttacks": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			},
+			"TidebarbBite": { },
+			"TidebarbRageBite": { }
+		},
+		"Comment": "Hit And Run",
 		"Strategy": "Melee",
 		"Swimming": true
 	},
@@ -7340,7 +7777,7 @@
 		"Abilities": {
 			"GobblejacksRebuke": { },
 			"TraumaticGobble": {
-				"minRange": 10
+				"minRange": 5
 			},
 			"TurkeyBombPeck": { },
 			"TurkeyBombSummon": { }
@@ -7488,11 +7925,106 @@
 		},
 		"Strategy": "Melee"
 	},
+	"VampireAcolyte": {
+		"Abilities": {
+			"SpecialBuffNextAttacks": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			},
+			"VampBite": {
+				"requiredLogicStates": [
+					0,
+					1
+				]
+			},
+			"VampBloodMist": {
+				"favorite": true,
+				"requiredLogicStates": [
+					1
+				]
+			},
+			"VampGrasp": {
+				"requiredLogicStates": [
+					0,
+					1
+				]
+			},
+			"VampMindworm": {
+				"requiredLogicStates": [
+					2
+				]
+			},
+			"VampRagePuff": {
+				"requiredLogicStates": [
+					2
+				]
+			}
+		},
+		"Strategy": "Melee",
+		"Swimming": true
+	},
+	"VampireAldrosVeylac": {
+		"Abilities": {
+			"SpecialBuffNextAttacks": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			},
+			"VampBite": {
+				"requiredLogicStates": [
+					0,
+					1
+				]
+			},
+			"VampBloodMist": {
+				"favorite": true,
+				"requiredLogicStates": [
+					1
+				]
+			},
+			"VampDrainBoss": {
+				"requiredLogicStates": [
+					0,
+					1
+				]
+			},
+			"VampGrasp": {
+				"requiredLogicStates": [
+					0,
+					1
+				]
+			},
+			"VampMindworm": {
+				"requiredLogicStates": [
+					2
+				]
+			},
+			"VampRagePuffBoss": {
+				"requiredLogicStates": [
+					2
+				]
+			}
+		},
+		"Strategy": "Melee",
+		"Swimming": true
+	},
 	"VampireDenSpikeTrap": {
 		"Abilities": {
 			"VampireDenSpikeTrap": { }
 		},
 		"MobilityType": "Immobile"
+	},
+	"VampireThrallscum": {
+		"Abilities": {
+			"SpecialBuffRegeneration": {
+				"cue": "SpecialBuff",
+				"cueVal": 3
+			},
+			"VampBite": { },
+			"VampGrasp": { },
+			"VampShroud": { }
+		},
+		"Strategy": "Melee",
+		"Swimming": true
 	},
 	"VampiricThrall": {
 		"Abilities": {
@@ -7538,6 +8070,23 @@
 			}
 		},
 		"Flying": true
+	},
+	"WatcherCold": {
+		"Abilities": {
+			"SpecialBuffElementalResistance": {
+				"cue": "SpecialBuff",
+				"cueVal": 2
+			},
+			"WatcherDefensiveBurst": {
+				"cue": "DontClose"
+			},
+			"WatcherFrostball": { },
+			"WatcherSlap": {
+				"cue": "DontClose"
+			}
+		},
+		"Flying": true,
+		"Swimming": true
 	},
 	"Watcher_Druid": {
 		"Abilities": {
@@ -7592,6 +8141,7 @@
 				"cueVal": 3
 			}
 		},
+		"SkirmishRange": 10,
 		"Strategy": "Melee",
 		"Swimming": true
 	},

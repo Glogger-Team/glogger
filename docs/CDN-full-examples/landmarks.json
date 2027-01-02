@@ -21,7 +21,7 @@
 			"Type": "MeditationPillar"
 		},
 		{
-			"Loc": "x:7.5 y:0.999 z:22.5",
+			"Loc": "x:7.5 y:1.126005 z:22.5",
 			"Name": "TeleportCircle_CasinoFoyer",
 			"Type": "TeleportationPlatform"
 		}
@@ -140,18 +140,18 @@
 	],
 	"AreaDesert1": [
 		{
-			"Desc": "An entrance has been hastily boarded up here.",
-			"Loc": "x:-1320.75 y:166.089996 z:-1264.77002",
-			"Name": "Boarded Door",
-			"Type": "Portal"
-		},
-		{
-			"Loc": "x:-1287.300049 y:161.505951 z:-1299.26001",
+			"Loc": "x:-1287.300049 y:161.328003 z:-1299.26001",
 			"Name": "TeleportCircle_DeadTown1",
 			"Type": "TeleportationPlatform"
 		},
 		{
-			"Loc": "x:-1194.849976 y:127.550751 z:-411.079987",
+			"Desc": "An entrance has been hastily boarded up here.",
+			"Loc": "x:-1319.869995 y:166.020004 z:-1267.609985",
+			"Name": "Boarded Door",
+			"Type": "Portal"
+		},
+		{
+			"Loc": "x:-1194.849976 y:127.80687 z:-411.079987",
 			"Name": "TeleportCircle_Amulna",
 			"Type": "TeleportationPlatform"
 		},
@@ -169,7 +169,7 @@
 		},
 		{
 			"Desc": "Begin the perilous trek to Kur",
-			"Loc": "x:-139.619995 y:133.690994 z:-1581.920044",
+			"Loc": "x:-139.619995 y:135.675995 z:-1581.920044",
 			"Name": "Travel to Kur Mountains",
 			"Type": "Portal"
 		},
@@ -376,12 +376,6 @@
 	],
 	"AreaDesert2": [
 		{
-			"Desc": "An entrance has been hastily boarded up here.",
-			"Loc": "x:-1320.75 y:166.089996 z:-1264.77002",
-			"Name": "Boarded Door",
-			"Type": "Portal"
-		},
-		{
 			"Desc": "Return to the waking world",
 			"Loc": "x:-513.969299 y:132.942673 z:-921.891113",
 			"Name": "Wake Up",
@@ -401,6 +395,12 @@
 		}
 	],
 	"AreaEltibule": [
+		{
+			"Combo": "4020",
+			"Loc": "x:2408.116455 y:128.816833 z:2021.867554",
+			"Name": "Meditation Pillar",
+			"Type": "MeditationPillar"
+		},
 		{
 			"Desc": "This shouldn't be here! From inside you smell cold, and bear, and fear.",
 			"Loc": "x:954.409973 y:93.550003 z:437.089996",
@@ -462,12 +462,6 @@
 			"Type": "Portal"
 		},
 		{
-			"Combo": "4020",
-			"Loc": "x:2408.116455 y:128.816833 z:2021.867554",
-			"Name": "Meditation Pillar",
-			"Type": "MeditationPillar"
-		},
-		{
 			"Desc": "Sounds like there's workers behind this door",
 			"Loc": "x:2438.050049 y:112.720001 z:2614.22998",
 			"Name": "Employees Only",
@@ -522,6 +516,7 @@
 			"Type": "MeditationPillar"
 		}
 	],
+	"AreaEvent1": [ ],
 	"AreaFaeRealm1": [
 		{
 			"Desc": "Looks kind of small ...",
@@ -625,7 +620,7 @@
 		},
 		{
 			"Combo": "4050",
-			"Loc": "x:458.700012 y:635.248291 z:-1429.449951",
+			"Loc": "x:458.700012 y:634.270142 z:-1429.313965",
 			"Name": "Meditation Pillar",
 			"Type": "MeditationPillar"
 		},
@@ -663,19 +658,19 @@
 		},
 		{
 			"Combo": "4015",
-			"Loc": "x:-1325.130005 y:677.829285 z:1625.517944",
+			"Loc": "x:-1325.130005 y:676.851135 z:1625.653931",
 			"Name": "Meditation Pillar",
 			"Type": "MeditationPillar"
 		},
 		{
 			"Combo": "4019",
-			"Loc": "x:-354.48999 y:691.118286 z:797.950012",
+			"Loc": "x:-354.48999 y:690.140137 z:798.08606",
 			"Name": "Meditation Pillar",
 			"Type": "MeditationPillar"
 		},
 		{
 			"Combo": "4039",
-			"Loc": "x:-2097.600098 y:860.158325 z:-1813.0",
+			"Loc": "x:-2097.600098 y:859.180176 z:-1812.864014",
 			"Name": "Meditation Pillar",
 			"Type": "MeditationPillar"
 		},
@@ -693,7 +688,7 @@
 		},
 		{
 			"Combo": "4013",
-			"Loc": "x:1644.599976 y:790.608276 z:1979.780029",
+			"Loc": "x:1644.599976 y:789.630127 z:1979.916016",
 			"Name": "Meditation Pillar",
 			"Type": "MeditationPillar"
 		},
@@ -933,6 +928,12 @@
 	"AreaNewbieIsland": [ ],
 	"AreaPlanes": [
 		{
+			"Desc": "\"WARNING: Beware of Sewer Slimes\"",
+			"Loc": "x:-1001.989807 y:-1.495 z:2.944476",
+			"Name": "To Statehelm Sewers",
+			"Type": "Portal"
+		},
+		{
 			"Desc": "Looks like Serbule is in there...",
 			"Loc": "x:-1992.72998 y:102.07 z:-1868.609985",
 			"Name": "Return to Serbule",
@@ -952,7 +953,7 @@
 		},
 		{
 			"Desc": "Lots of destinations are swirling by in rapid succession",
-			"Loc": "x:-1002.784607 y:-1.495 z:2.2113",
+			"Loc": "x:-1002.707153 y:-1.495 z:-5.690354",
 			"Name": "Unstable Random Portal",
 			"Type": "Portal"
 		}
@@ -1103,22 +1104,22 @@
 	"AreaRahu": [
 		{
 			"Desc": "\"Non-Onkara Will Die Inside! Begone!\"",
-			"Loc": "x:184.949005 y:12.351 z:505.549988",
+			"Loc": "x:181.247025 y:15.132937 z:505.223999",
 			"Name": "Maintenance",
 			"Type": "Portal"
 		},
 		{
-			"Loc": "x:193.649994 y:10.704277 z:460.910034",
+			"Loc": "x:193.649994 y:10.628998 z:460.910034",
 			"Name": "TeleportCircle_Rahu1",
 			"Type": "TeleportationPlatform"
 		},
 		{
-			"Loc": "x:152.559998 y:15.878616 z:-80.07",
+			"Loc": "x:152.559998 y:15.749998 z:-80.07",
 			"Name": "TeleportCircle_Rahu2",
 			"Type": "TeleportationPlatform"
 		},
 		{
-			"Loc": "x:304.5 y:5.953091 z:-537.130005",
+			"Loc": "x:304.5 y:5.809999 z:-537.130005",
 			"Name": "TeleportCircle_Rahu3",
 			"Type": "TeleportationPlatform"
 		},
@@ -1163,23 +1164,23 @@
 	],
 	"AreaSerbule": [
 		{
-			"Loc": "x:1406.280029 y:46.850048 z:1647.40625",
+			"Loc": "x:1406.280029 y:46.583447 z:1647.40625",
 			"Name": "TeleportCircle_TownSquare",
 			"Type": "TeleportationPlatform"
 		},
 		{
-			"Loc": "x:2333.181152 y:35.116772 z:2163.895264",
+			"Loc": "x:2333.181152 y:34.983349 z:2163.895264",
 			"Name": "TeleportCircle_TigerFields",
 			"Type": "TeleportationPlatform"
 		},
 		{
-			"Loc": "x:1626.740479 y:90.152435 z:753.709351",
+			"Loc": "x:1626.740479 y:89.050125 z:753.709351",
 			"Name": "TeleportCircle_WolfFields",
 			"Type": "TeleportationPlatform"
 		},
 		{
 			"Desc": "Hike to Serbule Hills",
-			"Loc": "x:1791.099976 y:163.169998 z:494.5",
+			"Loc": "x:1791.099976 y:159.429993 z:494.5",
 			"Name": "Travel Cross-Country",
 			"Type": "Portal"
 		},
@@ -1270,34 +1271,34 @@
 			"Type": "Portal"
 		},
 		{
-			"Loc": "x:528.570007 y:49.5107 z:1272.369873",
+			"Loc": "x:528.570007 y:49.130001 z:1272.369873",
 			"Name": "TeleportCircle_Serbule2Estate",
 			"Type": "TeleportationPlatform"
 		},
 		{
-			"Loc": "x:1655.0 y:46.706379 z:437.0",
+			"Loc": "x:1654.98999 y:46.450001 z:436.920013",
 			"Name": "TeleportCircle_Serbule2Wilderness",
 			"Type": "TeleportationPlatform"
 		},
 		{
-			"Loc": "x:2057.790039 y:88.316902 z:2614.659912",
+			"Loc": "x:2064.300049 y:90.650101 z:2631.780029",
 			"Name": "TeleportCircle_Serbule2Forest",
 			"Type": "TeleportationPlatform"
 		},
 		{
-			"Loc": "x:724.76001 y:100.842316 z:2515.47998",
+			"Loc": "x:724.76001 y:100.950798 z:2515.47998",
 			"Name": "TeleportCircle_Serbule2Hub",
 			"Type": "TeleportationPlatform"
 		},
 		{
 			"Combo": "4020",
-			"Loc": "x:479.448975 y:94.716057 z:2367.845703",
+			"Loc": "x:480.846191 y:94.478554 z:2368.122803",
 			"Name": "Meditation Pillar",
 			"Type": "MeditationPillar"
 		},
 		{
 			"Combo": "4018",
-			"Loc": "x:1721.563721 y:26.1903 z:2077.370605",
+			"Loc": "x:1721.563721 y:26.272301 z:2077.370605",
 			"Name": "Meditation Pillar",
 			"Type": "MeditationPillar"
 		},
@@ -1309,19 +1310,19 @@
 		},
 		{
 			"Combo": "4014",
-			"Loc": "x:1967.696533 y:78.800301 z:430.190796",
+			"Loc": "x:1967.641357 y:79.201614 z:430.210938",
 			"Name": "Meditation Pillar",
 			"Type": "MeditationPillar"
 		},
 		{
 			"Combo": "4013",
-			"Loc": "x:2236.807129 y:113.794403 z:2599.18457",
+			"Loc": "x:2236.817383 y:113.338394 z:2599.304688",
 			"Name": "Meditation Pillar",
 			"Type": "MeditationPillar"
 		},
 		{
 			"Desc": "Hike to Serbule Keep",
-			"Loc": "x:423.710022 y:136.970001 z:2829.27002",
+			"Loc": "x:423.710022 y:134.339996 z:2829.27002",
 			"Name": "Travel Cross-Country",
 			"Type": "Portal"
 		}
@@ -1390,7 +1391,7 @@
 		},
 		{
 			"Desc": "Sounds like water down there",
-			"Loc": "x:694.176025 y:59.819 z:1219.279053",
+			"Loc": "x:706.059998 y:59.916 z:1255.285889",
 			"Name": "Manhole",
 			"Type": "Portal"
 		},
@@ -1398,12 +1399,6 @@
 			"Desc": "Travel overland to Vidaria",
 			"Loc": "x:-39.413208 y:47.391998 z:772.523193",
 			"Name": "Travel to Vidaria",
-			"Type": "Portal"
-		},
-		{
-			"Desc": "Barely liftable",
-			"Loc": "x:982.37439 y:84.249298 z:246.183258",
-			"Name": "Heavy Door",
 			"Type": "Portal"
 		},
 		{
@@ -1415,32 +1410,38 @@
 	],
 	"AreaStatehelmCaves": [
 		{
+			"Desc": "An old, unused part of the system",
+			"Loc": "x:-1160.734985 y:-30.0 z:283.90799",
+			"Name": "To Deep Sewers",
+			"Type": "Portal"
+		},
+		{
 			"Desc": "Leave the sewer",
-			"Loc": "x:586.268982 y:5.973 z:536.794006",
+			"Loc": "x:-1168.730957 y:6.008 z:538.22699",
 			"Name": "Exit",
 			"Type": "Portal"
 		},
 		{
-			"Desc": "Leads back up to the street level",
-			"Loc": "x:702.683533 y:5.458 z:613.806274",
-			"Name": "Sewer Exit",
-			"Type": "Portal"
-		},
-		{
-			"Loc": "x:770.286011 y:1.5 z:570.585999",
+			"Loc": "x:-984.713989 y:1.5 z:570.585999",
 			"Name": "TeleportCircle_AnimalCamp",
 			"Type": "TeleportationPlatform"
 		},
 		{
+			"Desc": "Leads out of the crypt",
+			"Loc": "x:1069.780029 y:3.029 z:477.222565",
+			"Name": "Exit",
+			"Type": "Portal"
+		},
+		{
 			"Desc": "Leads back up to the street level",
-			"Loc": "x:709.816345 y:5.458 z:501.193481",
+			"Loc": "x:-1052.316406 y:5.458 z:613.806274",
 			"Name": "Sewer Exit",
 			"Type": "Portal"
 		},
 		{
-			"Desc": "Leads out of the crypt",
-			"Loc": "x:1036.504028 y:5.327 z:471.880005",
-			"Name": "Exit",
+			"Desc": "Leads back up to the street level",
+			"Loc": "x:-1045.183594 y:5.458 z:501.193481",
+			"Name": "Sewer Exit",
 			"Type": "Portal"
 		},
 		{
@@ -1459,6 +1460,12 @@
 		}
 	],
 	"AreaSunVale": [
+		{
+			"Desc": "It's full of water",
+			"Loc": "x:-58.351357 y:34.379318 z:1066.410156",
+			"Name": "Underwater Cave",
+			"Type": "Portal"
+		},
 		{
 			"Desc": "For strong swimmers only",
 			"Loc": "x:-1598.44397 y:2.961479 z:1638.902588",
@@ -1558,6 +1565,18 @@
 			"Type": "Portal"
 		},
 		{
+			"Desc": "Return to earlier caves",
+			"Loc": "x:138.669647 y:28.403 z:-1652.438721",
+			"Name": "Portal",
+			"Type": "Portal"
+		},
+		{
+			"Desc": "Swim out of Cave",
+			"Loc": "x:-2010.141602 y:48.257 z:249.884613",
+			"Name": "Portal",
+			"Type": "Portal"
+		},
+		{
 			"Desc": "Swim out of Cave",
 			"Loc": "x:-2123.23999 y:52.169998 z:2156.860107",
 			"Name": "Portal",
@@ -1579,7 +1598,7 @@
 	"AreaTomb1": [
 		{
 			"Desc": "Climb up out of the tomb.",
-			"Loc": "x:-189.559998 y:41.741001 z:55.16",
+			"Loc": "x:-188.044983 y:41.740997 z:56.058998",
 			"Name": "Leave Tomb",
 			"Type": "Portal"
 		},
@@ -1591,25 +1610,25 @@
 		},
 		{
 			"Desc": "You see pipes beyond. Lots of pipes.",
-			"Loc": "x:-190.282974 y:46.482075 z:-56.378613",
+			"Loc": "x:-202.48999 y:55.699997 z:-56.150002",
 			"Name": "Portal",
 			"Type": "Portal"
 		},
 		{
 			"Desc": "There's water on the other side of this portal.",
-			"Loc": "x:-1102.599976 y:61.919998 z:189.930008",
+			"Loc": "x:-1099.510376 y:60.578903 z:240.719925",
 			"Name": "Portal",
 			"Type": "Portal"
 		},
 		{
 			"Desc": "Hard to say where this leads. Looks wet.",
-			"Loc": "x:-911.493469 y:111.152206 z:247.968948",
+			"Loc": "x:-901.420349 y:116.818901 z:247.59993",
 			"Name": "Portal",
 			"Type": "Portal"
 		},
 		{
 			"Desc": "Climb back up out of the crypt here.",
-			"Loc": "x:1056.426758 y:36.193581 z:350.324768",
+			"Loc": "x:1056.660034 y:36.193581 z:349.480011",
 			"Name": "Exit Crypt",
 			"Type": "Portal"
 		}
