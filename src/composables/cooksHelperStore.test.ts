@@ -194,9 +194,12 @@ describe("cooksHelperStore recipe derivation", () => {
         food(11, "Bread", { food_level: 1 }),
       ],
       [
-        recipe(3, "Mid", [12], { skill: "Cooking", skill_level_req: 1 }),
+        // Insertion order (2,1,3) differs from food-name [1,2,3], skill-level
+        // [3,2,1], and food-level [2,3,1] sorted outputs so each sort branch
+        // is independently pinned.
         recipe(2, "Alpha", [11], { skill: "Baking", skill_level_req: 2 }),
         recipe(1, "Zeta", [10], { skill: "Cooking", skill_level_req: 5 }),
+        recipe(3, "Mid", [12], { skill: "Cooking", skill_level_req: 1 }),
       ],
     );
 
