@@ -836,6 +836,7 @@ def _scan_js_template(text: str, i: int) -> tuple[int, str] | None:
             expr_paren_stack: list[str] = []
             expr_pending_control = False
             expr_gap_nl = False
+            expr_after_dot = False
             while j < n and depth > 0:
                 c = text[j]
                 if c in (" ", "\t", "\n", "\r", "\u2028", "\u2029"):
@@ -855,6 +856,8 @@ def _scan_js_template(text: str, i: int) -> tuple[int, str] | None:
                         expr_gap_nl = True
                     j = end + 2
                     continue
+                after_dot = expr_after_dot
+                expr_after_dot = False
                 if c == '"':
                     s = _scan_js_string(text, j, '"')
                     if s is None:
@@ -902,10 +905,11 @@ def _scan_js_template(text: str, i: int) -> tuple[int, str] | None:
                     word = text[j:k]
                     j = k
                     expr_prev = "ident"
-                    expr_pending_control = word in _JS_CONTROL_PAREN_KEYWORDS or (
-                        word == "await" and expr_pending_control
+                    expr_pending_control = not after_dot and (
+                        word in _JS_CONTROL_PAREN_KEYWORDS
+                        or (word == "await" and expr_pending_control)
                     )
-                    expr_prev_ident = word
+                    expr_prev_ident = "" if after_dot else word
                     expr_gap_nl = False
                     continue
                 if c == "(":
@@ -1005,6 +1009,7 @@ def _scan_js_template(text: str, i: int) -> tuple[int, str] | None:
                         expr_gap_nl = False
                         continue
                     j += 1
+                    expr_after_dot = True
                     expr_prev = "op"
                     expr_prev_ident = ""
                     expr_pending_control = False
@@ -1035,7 +1040,7 @@ def _scan_js_template(text: str, i: int) -> tuple[int, str] | None:
                         k += 1
                     op = text[j:k]
                     j = k
-                    if op in ("++", "--") and expr_prev in _JS_EXPR_END | {
+                    if op in ("++", "--", "!") and expr_prev in _JS_EXPR_END | {
                         ")",
                         "}",
                         ")_ctrl",
@@ -1368,6 +1373,9 @@ def strip_js_comments(text: str) -> str | None:
     return "".join(out)
 
 
+_COMMENT_BOUNDARY = "\x00comment\x00"
+
+
 def strip_css_comments(text: str) -> str | None:
     """Strip CSS /* */ comments to a normalized skeleton. None on unterminated comment/string."""
     out: list[str] = []
@@ -1397,14 +1405,25 @@ def strip_css_comments(text: str) -> str | None:
             end = text.find("*/", i + 2)
             if end == -1:
                 return None
-            # CSS comments are removed without acting as a whitespace gap.
-            i = end + 2
+            after = end + 2
+            prev_ws = gap or i == 0 or text[i - 1] in " \t\n\r\f"
+            next_ws = after >= n or text[after] in " \t\n\r\f"
+            if not prev_ws and not next_ws:
+                # Removing a comment between non-whitespace token characters
+                # can merge tokens (1/**/px vs 1px, url/*c*/(x)); keep a
+                # constant non-whitespace boundary marker so comment text
+                # changes still compare equal but insertion/removal never does.
+                flush()
+                out.append(_COMMENT_BOUNDARY)
+            i = after
             continue
         if text[i : i + 4].lower() == "url(" and (
             i == 0 or not (text[i - 1].isalnum() or text[i - 1] in "_-")
         ):
-            url_end = _scan_css_unquoted_url(text, i + 4)
-            if url_end is not None:
+            matched_url, url_end = _scan_css_unquoted_url(text, i + 4)
+            if matched_url:
+                if url_end is None:
+                    return None
                 flush()
                 out.append(text[i:url_end])
                 i = url_end
@@ -1426,26 +1445,24 @@ def strip_css_comments(text: str) -> str | None:
 _HTML_TAG_NAME_RE = re.compile(r"^</?\s*([A-Za-z][A-Za-z0-9:-]*)")
 
 
-def _scan_css_unquoted_url(text: str, start: int) -> int | None:
+def _scan_css_unquoted_url(text: str, start: int) -> tuple[bool, int | None]:
     """Scan an unquoted CSS url(...) token body (after `url(`).
 
-    Returns the index just past `)` when the token is an unquoted URL token,
-    or None for quoted/whitespace-leading function forms or unterminated input
-    (caller falls back to normal CSS scanning, which fails closed on ambiguity).
+    Returns (matched, end): matched=False for a quoted url() or an empty body
+    (caller uses normal CSS scanning); matched=True with end=None means an
+    invalid/unterminated unquoted URL and the caller must fail closed.
     """
     n = len(text)
     j = start
     while j < n and text[j] in " \t\n\r\f":
         j += 1
-    if j >= n:
-        return None
-    if text[j] in ('"', "'"):
-        return None
+    if j >= n or text[j] in ('"', "'"):
+        return False, None
     while j < n:
         ch = text[j]
         if ch == "\\":
             if j + 1 >= n:
-                return None
+                return True, None
             # CSS escape: hex escape consumes up to 6 hex digits + optional
             # single whitespace; otherwise the next character is escaped.
             k = j + 1
@@ -1461,11 +1478,19 @@ def _scan_css_unquoted_url(text: str, start: int) -> int | None:
                 j += 2
             continue
         if ch == ")":
-            return j + 1
+            return True, j + 1
+        if ch in " \t\n\r\f":
+            # Trailing whitespace before `)` is allowed; any other character
+            # after whitespace is an invalid URL token -> fail closed.
+            while j < n and text[j] in " \t\n\r\f":
+                j += 1
+            if j < n and text[j] == ")":
+                return True, j + 1
+            return True, None
         if ch == "\n" or ch == "\r" or ch == "\f":
-            return None
+            return True, None
         j += 1
-    return None
+    return True, None
 
 
 def _scan_html_tag(text: str, i: int) -> int | None:
@@ -1592,16 +1617,32 @@ def strip_html_comments(text: str) -> str | None:
             continue
         if text.startswith("<!--", i):
             if text.startswith("<!-->", i):
-                i += 5
-                continue
-            if text.startswith("<!--->", i):
-                i += 6
-                continue
-            end = text.find("-->", i + 4)
-            if end == -1:
-                return None
-            # HTML comments are removed without acting as a whitespace gap.
-            i = end + 3
+                after = i + 5
+            elif text.startswith("<!--->", i):
+                after = i + 6
+            else:
+                end = text.find("-->", i + 4)
+                if end == -1:
+                    return None
+                after = end + 3
+            prev_ws = gap or i == 0 or text[i - 1] in " \t\n\r\f"
+            next_ws = after >= n or text[after] in " \t\n\r\f"
+            if not prev_ws and not next_ws:
+                # Don't let a removed comment merge tag/entity syntax
+                # (`<<!--c-->div>` -> `<div>`, `&amp<!--c-->;` -> `&amp;`).
+                seg = i - 1
+                while seg >= 0 and text[seg] not in " \t\n\r\f>":
+                    seg -= 1
+                left = text[seg + 1 : i]
+                if (
+                    "<" in left
+                    or "&" in left
+                    or text[after] in "<&"
+                    or text[i - 1] in "<&"
+                ):
+                    flush()
+                    out.append(_COMMENT_BOUNDARY)
+            i = after
             continue
         ch = text[i]
         if (
@@ -1617,6 +1658,10 @@ def strip_html_comments(text: str) -> str | None:
             tag_name = m.group(1).lower() if m else ""
             is_closing = tag_text.startswith("</")
             is_self_closing = tag_text.rstrip().endswith("/>")
+            if tag_name == "pre" and not is_closing and not is_self_closing:
+                # <pre> is a parsed element, not raw text; whitespace/comments
+                # need real parsing, so fail closed conservatively.
+                return None
             flush()
             out.append(tag_text)
             i = tag_end
@@ -1630,7 +1675,6 @@ def strip_html_comments(text: str) -> str | None:
                     "script",
                     "style",
                     "noscript",
-                    "pre",
                     "iframe",
                     "xmp",
                     "noembed",
@@ -2465,12 +2509,45 @@ def self_test() -> int:
         != strip_html_comments("<div>a<!-- c -->b</div>"),
     )
     check(
-        "html: pre whitespace and comments are not collapsed away",
-        strip_html_comments("<pre>a\nb</pre>") is not None
-        and strip_html_comments("<pre>a\nb</pre>")
-        != strip_html_comments("<pre>a<!-- c -->b</pre>")
-        and strip_html_comments("<pre>a<!-- c -->b</pre>")
-        != strip_html_comments("<pre>a b</pre>"),
+        "html: pre elements fail closed instead of raw/comment stripping",
+        strip_html_comments("<pre>a\nb</pre>") is None
+        and strip_html_comments("<pre>a<!-- c -->b</pre>") is None
+        and strip_vue_comments("<template>\n  <pre>a\nb</pre>\n</template>\n") is None,
+    )
+    check(
+        "css: comment removal avoids merging tokens",
+        strip_css_comments(".a{font-family:ab}")
+        != strip_css_comments(".a{font-family:a/*c*/b}")
+        and strip_css_comments(".a{width:1px}")
+        != strip_css_comments(".a{width:1/**/px}")
+        and strip_css_comments(".a{background:url(x)}")
+        != strip_css_comments(".a{background:url/*c*/(x)}"),
+    )
+    css_url_multiline_a = ".a{background:url(\n  /img/*old*/x.png\n)}"
+    css_url_multiline_b = css_url_multiline_a.replace("/*old*/", "/*new*/")
+    check(
+        "css: multiline unquoted url() is verbatim and old/new differ",
+        strip_css_comments(css_url_multiline_a) is not None
+        and "/*old*/" in (strip_css_comments(css_url_multiline_a) or "")
+        and strip_css_comments(css_url_multiline_a)
+        != strip_css_comments(css_url_multiline_b),
+    )
+    check(
+        "html: comment removal avoids merging tag/entity syntax",
+        strip_html_comments("<<!-- c -->div>x</div>")
+        != strip_html_comments("<div>x</div>")
+        and strip_html_comments("&amp<!-- c -->;") != strip_html_comments("&amp;"),
+    )
+    tpl_prop_a = "const t = `${obj.return / 2 + {a:1 / b}}`;\nconst s = `// old`;\n"
+    tpl_prop_b = tpl_prop_a.replace("// old", "// new")
+    tpl_nonnull_a = "const t = `${value! / 2}`;\nconst s = `// old`;\n"
+    tpl_nonnull_b = tpl_nonnull_a.replace("// old", "// new")
+    check(
+        "js: property/postfix slash in template expr keeps nested template content",
+        strip_js_comments(tpl_prop_a) is not None
+        and strip_js_comments(tpl_prop_a) != strip_js_comments(tpl_prop_b)
+        and strip_js_comments(tpl_nonnull_a) is not None
+        and strip_js_comments(tpl_nonnull_a) != strip_js_comments(tpl_nonnull_b),
     )
     check(
         "vue: abrupt comment close does not hide following code",
