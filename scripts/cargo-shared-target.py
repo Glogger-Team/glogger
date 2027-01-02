@@ -13,10 +13,22 @@ Usage:
 
 Environment:
 - CARGO_TARGET_DIR (non-empty): passthrough. The caller owns isolation (CI
-  rust-cache job, benchmark target-bench, explicit user override).
+  rust-cache job, benchmark target-bench, explicit user override). Setting it
+  to the shared cache path bypasses the lock/owner guard; do not do that from
+  multiple worktrees — use `mise run lint:clippy` / `lint:test` (mise runs
+  this script from `src-tauri/`, as Cargo expects).
 - CARGO_SHARED_TARGET_DIR: test/override for the shared target dir.
 - CARGO_SHARED_TARGET_WORKTREE_ROOT: test/override for owner identity.
-- GLOGGER_CARGO_BIN: cargo executable (default: cargo), test hook.
+- GLOGGER_CARGO_BIN: cargo executable (default: cargo), test hook. Accepts a
+  shell command string or a JSON string list (safe for paths with spaces).
+
+Cache growth: the shared target dir holds dependency artifacts for all
+worktrees. Reclaim space by removing the shared cache dir while no guarded
+cargo runs (`~/.cache/glogger/cargo-target` default; no-HOME fallback is the
+invoking checkout's `src-tauri/target`). A bare `cargo clean` or
+`cargo clean -p` inside one worktree deletes artifacts for every worktree
+using that target dir (cold rebuild ~90s), so prefer deleting the directory
+explicitly when you mean to reset the shared cache.
 """
 
 from __future__ import annotations
@@ -107,15 +119,18 @@ def exclusive_lock(target_dir: Path):
             # LK_LOCK only retries ~10x1s then raises OSError; cargo can run for
             # minutes, so acquire with LK_NBLCK in a retry loop (indefinite).
             acquired = False
+            announced = False
             while not acquired:
                 try:
                     msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
                     acquired = True
                 except OSError:
-                    print(
-                        "cargo-shared-target: waiting for cargo target lock",
-                        file=sys.stderr,
-                    )
+                    if not announced:
+                        print(
+                            "cargo-shared-target: waiting for cargo target lock",
+                            file=sys.stderr,
+                        )
+                        announced = True
                     time.sleep(0.2)
         else:
             import fcntl
@@ -141,7 +156,22 @@ def exclusive_lock(target_dir: Path):
 
 def cargo_argv(env: dict[str, str] | None = None) -> list[str]:
     env = os.environ if env is None else env
-    return shlex.split(env.get("GLOGGER_CARGO_BIN", "cargo"), posix=(os.name != "nt"))
+    raw = env.get("GLOGGER_CARGO_BIN", "cargo")
+    if raw.lstrip().startswith("["):
+        import json
+
+        parsed = json.loads(raw)
+        if isinstance(parsed, list) and all(isinstance(part, str) for part in parsed):
+            return parsed
+    if os.name == "nt":
+        # shlex posix=False keeps quoting characters; strip a matched outer
+        # quote pair (list2cmdline output) so paths with spaces stay intact.
+        parts = shlex.split(raw, posix=False)
+        return [
+            part[1:-1] if len(part) >= 2 and part[0] == part[-1] == '"' else part
+            for part in parts
+        ]
+    return shlex.split(raw)
 
 
 def run_cargo(args: list[str], *, cwd: Path, env: dict[str, str]) -> int:
@@ -205,7 +235,9 @@ def self_test() -> int:
 
     with tempfile.TemporaryDirectory(prefix="cargo-shared-target-test-") as tmp_s:
         tmp = Path(tmp_s)
-        shim = tmp / "shim.py"
+        shim_dir = tmp / "dir with space"
+        shim_dir.mkdir()
+        shim = shim_dir / "shim.py"
         shim.write_text(
             "import json, os, sys, pathlib\n"
             "log = pathlib.Path(os.environ['SHIM_LOG'])\n"
@@ -221,7 +253,8 @@ def self_test() -> int:
             if log.exists():
                 log.unlink()
             env = os.environ.copy()
-            env["GLOGGER_CARGO_BIN"] = f"{sys.executable} {shim}"
+            cargo_bin = [sys.executable, str(shim)]
+            env["GLOGGER_CARGO_BIN"] = json.dumps(cargo_bin)
             env["SHIM_LOG"] = str(log)
             env.pop("CARGO_TARGET_DIR", None)
             env.update(extra_env)
@@ -229,8 +262,13 @@ def self_test() -> int:
             rows = json.loads(log.read_text()) if log.exists() else []
             return rc, rows
 
-        # passthrough on explicit CARGO_TARGET_DIR
-        rc, rows = run_case(["test", "--lib"], CARGO_TARGET_DIR="/explicit/target")
+        # passthrough on explicit CARGO_TARGET_DIR (shared override must stay unused)
+        passthrough_shared = tmp / "passthrough-shared"
+        rc, rows = run_case(
+            ["test", "--lib"],
+            CARGO_TARGET_DIR="/explicit/target",
+            CARGO_SHARED_TARGET_DIR=str(passthrough_shared),
+        )
         ok("passthrough exit", rc == 0)
         ok("passthrough invokes cargo once", len(rows) == 1, str(rows))
         ok("passthrough keeps args", rows[0]["argv"] == ["test", "--lib"], str(rows))
@@ -240,8 +278,9 @@ def self_test() -> int:
             str(rows),
         )
         ok(
-            "passthrough no stamp side effects",
-            not (tmp / ".glogger-cargo-owner").exists(),
+            "passthrough does not touch shared target or owner stamp",
+            not passthrough_shared.exists(),
+            str(list(tmp.iterdir())),
         )
 
         # shared mode: missing owner + empty dir => no clean

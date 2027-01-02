@@ -37,6 +37,9 @@ def main(argv: list[str]) -> int:
         env["CARGO_TARGET_DIR"] = target_dir
         print(f"note: CARGO_TARGET_DIR={target_dir}")
     else:
+        # An empty inherited CARGO_TARGET_DIR must behave like unset so tauri
+        # build keeps the per-worktree default.
+        env.pop("CARGO_TARGET_DIR", None)
         # Per-worktree default (src-tauri/target) — keep release builds isolated.
         print(
             f"note: CARGO_TARGET_DIR={ROOT / 'src-tauri' / 'target'} (per-worktree default)"

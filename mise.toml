@@ -101,7 +101,7 @@ run = ["python scripts/check-watch-forms.py", "python scripts/check-watch-forms.
 
 [tasks."lint:authoring"]
 description = "Author-discipline greps: command registration, backfill wiring (+ self-test), store HMR, exec bit, doc orphans, hook/fold/scoped/push/scratch self-tests (commit set)"
-run = ["python scripts/check-tauri-commands.py", "python scripts/check-tauri-commands.py --self-test", "python scripts/check-store-hmr.py", "python scripts/check-exec-bit.py", "python scripts/check-exec-bit.py --self-test", "python scripts/check-doc-orphans.py", "python scripts/check-doc-orphans.py --self-test", "python scripts/setup-hooks.py --self-test", "python scripts/todo-fold.py --self-test", "python scripts/lint-scoped.py --self-test", "python scripts/lint-push.py --self-test", "python scripts/scratch-cleanup.py --self-test"]
+run = ["python scripts/check-tauri-commands.py", "python scripts/check-tauri-commands.py --self-test", "python scripts/check-store-hmr.py", "python scripts/check-exec-bit.py", "python scripts/check-exec-bit.py --self-test", "python scripts/check-doc-orphans.py", "python scripts/check-doc-orphans.py --self-test", "python scripts/setup-hooks.py --self-test", "python scripts/todo-fold.py --self-test", "python scripts/lint-scoped.py --self-test", "python scripts/lint-push.py --self-test", "python scripts/scratch-cleanup.py --self-test", "python scripts/cargo-shared-target.py --self-test"]
 [tasks."lint:parity"]
 description = "Lint-parity drift guard: hook/docs refs resolve, TODO location contract, fast-set weight (commit-fast slice)"
 # Fails closed on drift between mise.toml (single source of truth),
