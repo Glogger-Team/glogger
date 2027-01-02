@@ -1268,6 +1268,35 @@ def self_test() -> int:
         rc == 0 and "failing open" in out,
         f"rc={rc} out={out!r}",
     )
+    # Real wiring: _run_gh_query passes GH_QUERY_TIMEOUT to run(), and run()
+    # forwards timeout to subprocess.run (raising TimeoutExpired).
+    saved_run = globals()["run"]
+    recorded_timeouts: list[float | None] = []
+
+    def _recording_run(cmd, cwd, env=None, timeout=None):
+        recorded_timeouts.append(timeout)
+        return subprocess.CompletedProcess(cmd, 0, "[]", "")
+
+    globals()["run"] = _recording_run
+    try:
+        out = _run_gh_query(run, Path("."), ["gh", "pr", "list"])
+        check(
+            "_run_gh_query passes GH_QUERY_TIMEOUT to run",
+            out == "[]" and recorded_timeouts == [GH_QUERY_TIMEOUT],
+            f"out={out!r} timeouts={recorded_timeouts!r}",
+        )
+    finally:
+        globals()["run"] = saved_run
+    try:
+        run(
+            [sys.executable, "-c", "import time; time.sleep(0.5)"],
+            Path("."),
+            timeout=0.05,
+        )
+        timed_out = False
+    except subprocess.TimeoutExpired:
+        timed_out = True
+    check("run forwards timeout to subprocess.run", timed_out)
     rc, out = run_guard(fake_closeout_runner(fail_branch=True))
     check(
         "closeout guard fails open when current branch cannot be resolved",
