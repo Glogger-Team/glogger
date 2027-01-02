@@ -878,6 +878,12 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         {
             watcher.set_player_name(name.to_string());
         }
+        // Seed session-marker timestamp conversion from persisted settings so
+        // a mid-session resume without a login line still uses the log clock
+        // instead of poll-detection time.
+        let tz_settings = self.settings.get();
+        watcher.set_timezone_offset_seconds(tz_settings.timezone_offset_seconds);
+        watcher.set_manual_timezone_override(tz_settings.manual_timezone_override);
 
         // Start watching
         watcher.start()?;
@@ -1159,7 +1165,9 @@ impl<R: Runtime> DataIngestCoordinator<R> {
         if catchup_total.is_some() {
             chat_span = Some(StartupTimer::start("catchup: chat delta read + drain"));
         }
+        let manual_timezone_override = self.settings.get().manual_timezone_override;
         if let Some(watcher) = &mut self.chat_watcher {
+            watcher.set_manual_timezone_override(manual_timezone_override);
             let batch_start = watcher.get_position();
             let events = watcher.poll()?;
             // D5-47: the poll above consumed the tail's bytes before the
@@ -5524,6 +5532,91 @@ mod retryable_player_drain_tests {
         // Repeated stop with no player watcher left must not add a boundary.
         assert!(coord.stop_player_log_tailing().is_ok());
         assert_eq!(count_boundary(), 2);
+    }
+
+    #[test]
+    fn live_batch_login_boundary_precedes_chat_currency_delta() {
+        let dir = tmpdir("currency-boundary-batch-order");
+        let app = tauri::test::mock_app();
+        let pool = pool();
+        {
+            let conn = pool.get_write().expect("write conn");
+            conn.execute(
+                "INSERT INTO game_state_currencies
+                    (character_name, server_name, currency_name, amount, last_confirmed_at, source)
+                 VALUES ('Switcher','Dreva','GOLD',500,'2026-10-26','snapshot')",
+                [],
+            )
+            .unwrap();
+        }
+        let mut coord = coordinator(pool.clone(), &dir, &app);
+        let initial_login_ts = parse_db_timestamp("2026-10-26 11:00:00").expect("initial login");
+        assert!(
+            coord
+                .process_chat_events(vec![LogEvent::CharacterLogin {
+                    character_name: "Switcher".to_string(),
+                    timestamp: initial_login_ts,
+                    area: None,
+                    server_name: Some("Dreva".to_string()),
+                }])
+                .is_ok()
+        );
+        coord.game_state.set_live_mode();
+        let login_ts = parse_db_timestamp("2026-10-26 12:00:00").expect("login ts");
+        let chat_ts = parse_db_timestamp("2026-10-26 12:00:05").expect("chat ts");
+        let message = crate::chat_parser::ChatMessage {
+            timestamp: chat_ts,
+            channel: Some("Status".to_string()),
+            sender: None,
+            message: "You received 10 Councils.".to_string(),
+            is_system: true,
+            from_player: None,
+            item_links: Vec::new(),
+            json_type: None,
+            json_body: None,
+        };
+        assert!(
+            coord
+                .process_chat_events(vec![
+                    LogEvent::CharacterLogin {
+                        character_name: "Switcher".to_string(),
+                        timestamp: login_ts,
+                        area: None,
+                        server_name: Some("Dreva".to_string()),
+                    },
+                    LogEvent::ChatMessage(message, None, 0),
+                ])
+                .is_ok()
+        );
+        let conn = pool.get().expect("read conn");
+        let rows: Vec<(String, i64, i64, String)> = conn
+            .prepare(
+                "SELECT timestamp, amount, delta, source FROM currency_quantity_history
+                 ORDER BY timestamp, rowid",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "2026-10-26 12:00:00".to_string(),
+                    500,
+                    0,
+                    "session_boundary".to_string()
+                ),
+                (
+                    "2026-10-26 12:00:05".to_string(),
+                    510,
+                    10,
+                    "chat_event".to_string()
+                ),
+            ],
+            "boundary snapshot must sort at the login line timestamp, before the batch's chat delta"
+        );
     }
 
     #[test]

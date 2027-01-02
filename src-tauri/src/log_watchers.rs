@@ -461,6 +461,13 @@ pub struct ChatLogWatcher {
     active: bool,
     player_name: Option<String>,
     current_session_start: Option<DateTime>,
+    /// Timezone offset (seconds east of UTC) learned from the session's
+    /// login line, used to convert marker line timestamps to UTC. Seeded
+    /// from persisted settings when resuming mid-session.
+    timezone_offset_seconds: Option<i32>,
+    /// Manual user override; takes precedence over the login line's offset
+    /// (mirrors coordinator chat-timestamp conversion).
+    manual_timezone_override: Option<i32>,
     /// When true, raw lines are buffered for debug capture.
     capture_raw_lines: bool,
     raw_lines_buffer: Vec<String>,
@@ -476,6 +483,8 @@ impl ChatLogWatcher {
             active: false,
             player_name: None,
             current_session_start: None,
+            timezone_offset_seconds: None,
+            manual_timezone_override: None,
             capture_raw_lines: false,
             raw_lines_buffer: Vec::new(),
         }
@@ -490,6 +499,8 @@ impl ChatLogWatcher {
             active: false,
             player_name: None,
             current_session_start: None,
+            timezone_offset_seconds: None,
+            manual_timezone_override: None,
             capture_raw_lines: false,
             raw_lines_buffer: Vec::new(),
         }
@@ -500,10 +511,37 @@ impl ChatLogWatcher {
         self.player_name = Some(name);
     }
 
-    /// Get the current session start time
+    /// Get the session start time
     #[allow(dead_code)]
     pub fn get_session_start(&self) -> Option<DateTime> {
         self.current_session_start
+    }
+
+    /// Seed the session timezone offset from persisted settings (resume).
+    pub fn set_timezone_offset_seconds(&mut self, offset: Option<i32>) {
+        self.timezone_offset_seconds = offset;
+    }
+
+    /// Track the user's manual timezone override (mirrors coordinator conversion).
+    pub fn set_manual_timezone_override(&mut self, offset: Option<i32>) {
+        self.manual_timezone_override = offset;
+    }
+
+    /// Convert a session-marker line's local timestamp to UTC using the same
+    /// offset rules as `ChatMessage` rows; falls back to poll time only when
+    /// no offset is known.
+    fn session_marker_timestamp(&self, line: &str, line_offset: Option<i32>) -> DateTime {
+        let Some(local) = parse_chat_line(line).map(|msg| msg.timestamp) else {
+            return utc_now();
+        };
+        let Some(offset) = self
+            .manual_timezone_override
+            .or(line_offset)
+            .or(self.timezone_offset_seconds)
+        else {
+            return utc_now();
+        };
+        crate::parsers::chat_local_to_utc(local, offset)
     }
 
     /// Get the file name (just the filename component, not the full path)
@@ -554,8 +592,12 @@ impl ChatLogWatcher {
         // Check for login marker using the chat login line parser
         // Format: "******** Logged In As Zenith. Server Dreva. Timezone Offset -07:00:00."
         if let Some(info) = parse_chat_login_line(line) {
+            let timestamp = self.session_marker_timestamp(line, info.timezone_offset_seconds);
+            if let Some(offset) = info.timezone_offset_seconds {
+                self.timezone_offset_seconds = Some(offset);
+            }
             self.player_name = Some(info.character_name.clone());
-            self.current_session_start = Some(utc_now());
+            self.current_session_start = Some(timestamp);
 
             events.push(LogEvent::ServerDetected {
                 server_name: info.server_name.clone(),
@@ -565,7 +607,7 @@ impl ChatLogWatcher {
 
             events.push(LogEvent::CharacterLogin {
                 character_name: info.character_name,
-                timestamp: utc_now(),
+                timestamp,
                 area: None,
                 server_name: Some(info.server_name),
             });
@@ -587,9 +629,10 @@ impl ChatLogWatcher {
                     && m.message.contains("******** Logged Out") =>
             {
                 if let Some(player) = &self.player_name {
+                    let timestamp = self.session_marker_timestamp(line, None);
                     events.push(LogEvent::CharacterLogout {
                         character_name: player.clone(),
-                        timestamp: utc_now(),
+                        timestamp,
                     });
                     self.current_session_start = None;
                 }
@@ -889,15 +932,22 @@ mod tests {
         }
 
         // Second event: CharacterLogin carries the marker's own server so the
-        // handler never persists ambient (possibly stale) active_server.
+        // handler never persists ambient (possibly stale) active_server, and
+        // its timestamp comes from the log line converted with the declared
+        // timezone offset (18:12:49 -07:00 -> 2026-03-23 01:12:49 UTC).
         if let LogEvent::CharacterLogin {
             character_name,
             server_name,
+            timestamp,
             ..
         } = &events[1]
         {
             assert_eq!(character_name, "TestCharacter");
             assert_eq!(server_name.as_deref(), Some("Dreva"));
+            assert_eq!(
+                crate::time_utils::format_db_timestamp(*timestamp),
+                "2026-03-23 01:12:49"
+            );
         } else {
             panic!("Expected CharacterLogin event, got {:?}", events[1]);
         }
@@ -939,6 +989,43 @@ mod tests {
         let bare = watcher.check_session_marker("******** Logged Out");
         assert!(bare.is_empty());
         assert!(watcher.current_session_start.is_some());
+    }
+
+    #[test]
+    fn test_chat_logout_marker_timestamp_uses_line_and_session_offset() {
+        let mut watcher = ChatLogWatcher::new(PathBuf::from("test.log"));
+        let _ = watcher.check_session_marker(
+            "26-03-22 18:12:49\t**************************************** Logged In As TestCharacter. Server Dreva. Timezone Offset -07:00:00.",
+        );
+        let events = watcher.check_session_marker(
+            "26-03-22 19:15:00\t**************************************** Logged Out",
+        );
+        assert_eq!(events.len(), 1);
+        if let LogEvent::CharacterLogout { timestamp, .. } = &events[0] {
+            assert_eq!(
+                crate::time_utils::format_db_timestamp(*timestamp),
+                "2026-03-23 02:15:00"
+            );
+        } else {
+            panic!("Expected CharacterLogout event, got {:?}", events[0]);
+        }
+    }
+
+    #[test]
+    fn test_chat_marker_manual_timezone_override_takes_precedence() {
+        let mut watcher = ChatLogWatcher::new(PathBuf::from("test.log"));
+        watcher.set_manual_timezone_override(Some(2 * 3600));
+        let events = watcher.check_session_marker(
+            "26-03-22 18:12:49\t**************************************** Logged In As TestCharacter. Server Dreva. Timezone Offset -07:00:00.",
+        );
+        if let LogEvent::CharacterLogin { timestamp, .. } = &events[1] {
+            assert_eq!(
+                crate::time_utils::format_db_timestamp(*timestamp),
+                "2026-03-22 16:12:49"
+            );
+        } else {
+            panic!("Expected CharacterLogin event, got {:?}", events[1]);
+        }
     }
 
     #[test]
