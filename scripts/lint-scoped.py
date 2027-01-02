@@ -1401,6 +1401,10 @@ def strip_css_comments(text: str) -> str | None:
             mark_gap(ch in "\n\r")
             i += 1
             continue
+        if ch == "\\":
+            # CSS escapes can spell identifiers like `url(` or hex-escaped
+            # selectors; fail closed instead of guessing token boundaries.
+            return None
         if ch == "/" and i + 1 < n and text[i + 1] == "*":
             end = text.find("*/", i + 2)
             if end == -1:
@@ -1657,9 +1661,11 @@ def strip_html_comments(text: str) -> str | None:
             tag_name = m.group(1).lower() if m else ""
             is_closing = tag_text.startswith("</")
             is_self_closing = tag_text.rstrip().endswith("/>")
-            if tag_name == "pre" and not is_closing and not is_self_closing:
+            if tag_name == "pre" and not is_closing:
                 # <pre> is a parsed element, not raw text; whitespace/comments
-                # need real parsing, so fail closed conservatively.
+                # need real parsing, so fail closed conservatively (even when
+                # the raw tag text ends in `/>`, which can be part of an
+                # unquoted attribute value rather than a self-closing marker).
                 return None
             flush()
             out.append(tag_text)
@@ -2514,6 +2520,16 @@ def self_test() -> int:
         strip_html_comments("<pre>a\nb</pre>") is None
         and strip_html_comments("<pre>a<!-- c -->b</pre>") is None
         and strip_vue_comments("<template>\n  <pre>a\nb</pre>\n</template>\n") is None,
+    )
+    check(
+        "css: escaped url() identifiers fail closed",
+        strip_css_comments(".a{background:\\75rl(/*old*/x)}") is None
+        and strip_css_comments(".a{background:u\\72l(/*old*/x)}") is None,
+    )
+    check(
+        "html: pre with unquoted attribute ending in slash still fails closed",
+        strip_html_comments("<pre data-x=/>a  b</pre>") is None
+        and strip_html_comments("<pre data-x=foo/>a  b</pre>") is None,
     )
     check(
         "css: comment removal avoids merging tokens",
