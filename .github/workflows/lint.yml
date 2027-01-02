@@ -372,6 +372,7 @@ jobs:
           mise exec -- python scripts/lint-push.py --self-test
           mise exec -- python scripts/scratch-cleanup.py --self-test
           mise exec -- python scripts/cargo-shared-target.py --self-test
+          mise exec -- python scripts/check-todo-coverage.py --self-test
           mise exec -- python scripts/check-store-hmr.py --base "$BASE"
           mise exec -- python scripts/check-exec-bit.py --base "$BASE"
           mise exec -- python scripts/check-doc-orphans.py --base "$BASE"
