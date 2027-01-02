@@ -73,7 +73,7 @@ def main() -> int:
     if explicit_target:
         print(
             "Cargo target (explicit CARGO_TARGET_DIR passthrough; lint/test guard bypassed): "
-            f"{explicit_target} (caller owns the target dir; raw cargo/tauri dev use {path / 'src-tauri' / 'target'})"
+            f"{explicit_target} (caller owns the target dir; raw cargo/tauri dev also use CARGO_TARGET_DIR)"
         )
     else:
         home = os.environ.get("HOME") or os.environ.get("USERPROFILE")
