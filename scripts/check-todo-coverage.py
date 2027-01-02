@@ -119,6 +119,33 @@ STOPWORDS = frozenset(
         "it",
         "an",
         "a",
+        "effort",
+        "impact",
+        "low",
+        "medium",
+        "high",
+        "suspects",
+        "file",
+        "files",
+        "docs",
+        "doc",
+        "test",
+        "tests",
+        "check",
+        "checks",
+        "update",
+        "updates",
+        "fix",
+        "fixes",
+        "bug",
+        "issue",
+        "item",
+        "items",
+        "entry",
+        "entries",
+        "line",
+        "lines",
+        "todo",
     }
 )
 
@@ -188,11 +215,17 @@ def load_tickets(scratch_root: Path) -> list[Ticket]:
         )
         rel = path.relative_to(scratch_root).as_posix()
         stem = re.sub(r"^\d+-", "", path.stem)
+        # Match on the title, stem, and explicit Backlog line only: full-body
+        # tokenization lets shared boilerplate (Effort/Impact/Suspects, file
+        # lists) misattribute unrelated TODO entries to arbitrary tickets.
+        backlog_lines = [
+            line for line in content.splitlines() if line.startswith("**Backlog:")
+        ]
         tickets.append(
             Ticket(
                 path=rel,
                 title=title,
-                tokens=tokenize(f"{title} {stem} {content}"),
+                tokens=tokenize(f"{title} {stem} {' '.join(backlog_lines)}"),
             )
         )
     return tickets
@@ -207,9 +240,15 @@ def best_ticket(entry: TodoEntry, tickets: list[Ticket]) -> Ticket | None:
             best, best_score = ticket, score
     if best is None:
         return None
-    # Two shared significant tokens (or one when the entry is just a short
-    # phrase like "Reevaluate test suite") is enough to treat as covered.
-    needed = 1 if len(entry.tokens) <= 2 else 2
+    # Short entries need 1–2 shared significant tokens; any longer entry needs
+    # at least 3 so a single topical word ("statehelm", "static", "pin") cannot
+    # misattribute an unrelated TODO bullet to an existing ticket.
+    if len(entry.tokens) <= 2:
+        needed = 1
+    elif len(entry.tokens) <= 4:
+        needed = 2
+    else:
+        needed = 3
     return best if best_score >= needed else None
 
 
@@ -279,6 +318,9 @@ def self_test() -> int:
         )
         retired = scratch / "retired" / "old" / "issues" / "02-area-filter.md"
         retired.write_text("# Retired area filter ticket\n", encoding="utf-8")
+        other = scratch / "beta" / "issues" / "03-coverage-report.md"
+        other.parent.mkdir(parents=True)
+        other.write_text("# 03 — Coverage report summary\n", encoding="utf-8")
 
         todo = (
             "# TODO\n\n"
@@ -289,22 +331,28 @@ def self_test() -> int:
             "## Active backlog\n"
             "- [ ] Character Quest Needs filter to a single area\n"
             "- [ ] Totally uncovered widget frobnicator\n"
+            "- [ ] Widget frobnicator coverage report details\n"
         )
         board = "- `alpha/issues/01-area-filter.md` — area filter\n"
         entries = parse_todo(todo)
         active = actionable_entries(entries)
-        check("parses all open bullets", len(entries) == 4)
-        check("ignores report-gated and dormant sections", len(active) == 2)
+        check("parses all open bullets", len(entries) == 5)
+        check("ignores report-gated and dormant sections", len(active) == 3)
         tickets = load_tickets(scratch)
         check(
             "loads only non-retired tickets",
-            [t.path for t in tickets] == ["alpha/issues/01-area-filter.md"],
+            [t.path for t in tickets]
+            == ["alpha/issues/01-area-filter.md", "beta/issues/03-coverage-report.md"],
         )
         actionable, misses, board_missing = audit(todo, scratch, board)
         check(
-            "covered bullet matches ticket; uncovered flagged",
-            len(actionable) == 2
-            and [e.text for e, _ in misses] == ["Totally uncovered widget frobnicator"],
+            "covered bullet matches ticket; two-token boilerplate overlap does not",
+            len(actionable) == 3
+            and [e.text for e, _ in misses]
+            == [
+                "Totally uncovered widget frobnicator",
+                "Widget frobnicator coverage report details",
+            ],
         )
         check("matched ticket on board has no warning", board_missing == [])
         _, _, missing_board = audit(todo, scratch, "no row here\n")
@@ -316,7 +364,9 @@ def self_test() -> int:
             "report returns 1 for unticketed entries",
             report(actionable, misses, board_missing) == 1,
         )
-        clean_todo = todo.replace("- [ ] Totally uncovered widget frobnicator\n", "")
+        clean_todo = todo.replace(
+            "- [ ] Totally uncovered widget frobnicator\n", ""
+        ).replace("- [ ] Widget frobnicator coverage report details\n", "")
         clean_actionable, clean_misses, clean_missing = audit(
             clean_todo, scratch, board
         )
